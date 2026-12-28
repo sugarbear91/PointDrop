@@ -2,6 +2,14 @@
 # Migrate only the exact old Point Drop-generated per-user launcher.
 # System packages never write to a user's home as root at install time.
 set -eu
+# Read-only diagnostic options should never migrate or modify user files.
+case "${1:-}" in
+  --version|--doctor|--check-install|--help|-h|--uninstall-user) exec /usr/lib/pointdrop/launch.sh "$@";;
+esac
+if [ "$(id -u)" -eq 0 ]; then
+  printf '%s\n' 'Run Point Drop as your normal desktop user, not with sudo.' >&2
+  exit 1
+fi
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 old="$data/applications/pointdrop.desktop"
 if [ -f "$old" ] && [ ! -L "$old" ] &&

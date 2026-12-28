@@ -1,6 +1,6 @@
-# Point Drop 0.6.0 — Linux Mint XFCE development release
+# Point Drop 0.7.0 — Linux Mint XFCE development release
 
-Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. v0.4.1 corrects restoration bookkeeping, adds best-effort native named-cursor refresh, and safely cleans obsolete generated themes. v0.5.0 adds three portable file types and a Debian package for Linux Mint/Ubuntu-family amd64 X11 XFCE systems. v0.5.1 is a presentation-only Mint-inspired GTK refresh: icon navigation, highlighted current page, restrained green accents, clearer editing workspace, dark/light palettes, and scrollable longer pages. Cursor processing, reactive engine, package formats, storage and dependencies are unchanged. v0.5.2 hardens portable imports, strips image metadata on export, makes library data private, and enables compiler hardening for the helper. No cursor behavior or interface redesign. v0.6.0 improves editing/rendering efficiency and save-failure handling without changing portable formats, the native reactive helper or dependencies.
+Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. v0.4.1 corrects restoration bookkeeping, adds best-effort native named-cursor refresh, and safely cleans obsolete generated themes. v0.5.0 adds three portable file types and a Debian package for Linux Mint/Ubuntu-family amd64 X11 XFCE systems. v0.5.1 is a presentation-only Mint-inspired GTK refresh: icon navigation, highlighted current page, restrained green accents, clearer editing workspace, dark/light palettes, and scrollable longer pages. Cursor processing, reactive engine, package formats, storage and dependencies are unchanged. v0.5.2 hardens portable imports, strips image metadata on export, makes library data private, and enables compiler hardening for the helper. No cursor behavior or interface redesign. v0.6.0 improves editing/rendering efficiency and save-failure handling without changing portable formats, the native reactive helper or dependencies. v0.7.0 prepares distribution with read-only diagnostics, an older-Pillow compatibility fallback, safe ZIP uninstall, and package integrity checks.
 
 ## Install / update
 
@@ -10,17 +10,28 @@ Stop reactive and close the previous Point Drop window. Download the amd64 .deb 
 
 ```sh
 cd ~/Downloads
-sudo apt install ./PointDrop-Linux-v0.6.0-amd64.deb && pointdrop
+sudo apt install ./PointDrop-Linux-v0.7.0-amd64.deb && pointdrop
 ```
 
-APT resolves missing dependencies from the configured Linux repositories; installation may require internet and administrator approval. The actual app runs as a normal user and requires no network after installation. On first launch the command migrates the old ZIP-generated launcher (retaining a backup) to avoid shadowing the new system package. It does not delete your collection or previous app files. The Debian package installs application files under /usr/lib/pointdrop; user data remains under the same XDG data location. This is not a self-contained offline installer for a fresh machine, and the package has been inspected/extracted/tested in development but not installed on the user's actual Mint laptop yet.
+APT resolves missing dependencies from the configured Linux repositories; installation may require internet and administrator approval. The actual app runs as a normal user and requires no network after installation. On first launch the command migrates the old ZIP-generated launcher (retaining a backup) to avoid shadowing the new system package. It does not delete your collection or previous app files. The Debian package installs application files under /usr/lib/pointdrop; user data remains under the same XDG data location. This is not a self-contained offline installer for a fresh machine. The development package lifecycle was tested in an isolated dpkg root with dependency resolution bypassed only for that test; a real fresh Mint machine still needs validation.
 
-To uninstall the system package, restore original cursors first (using the app or `pointdrop-restore`), then run `sudo apt remove pointdrop`. Personal cursor data is retained. The standalone ZIP remains available without requiring administrator permissions when dependencies are already present.
+To uninstall the system package, restore original cursors first (using the app or `pointdrop-restore`), close Point Drop, then run `sudo apt remove pointdrop`. Personal cursor data is retained. The standalone ZIP remains available without requiring administrator permissions when dependencies are already present. Do not mix the ZIP and Debian installations on the same account unless migrating; use the Debian package as the preferred distribution.
+
+### Check the installation
+
+```sh
+pointdrop --version
+pointdrop --doctor
+```
+
+The version and doctor commands do not change cursor settings, start the background helper, or create a personal library. The doctor checks Python, Pillow, GTK/Cairo, the native helper, XFCE settings command and the current X11 session. When run in a terminal outside a desktop session, the three session checks may fail even when installation is correct. Use `pointdrop --check-install` for component checks only. ZIP users can use `sh launch.sh --doctor` in the extracted or installed folder. Run the application and restoration commands as the normal desktop user, never with sudo.
+
+For release integrity, download the matching SHA256SUMS text file alongside the desired installer and run `sha256sum --ignore-missing -c PointDrop-v0.7.0-SHA256SUMS.txt` from Downloads. A matching checksum detects corruption or mismatch with this manifest; it is not a digital signature or proof of publisher identity.
 
 ### ZIP / existing installation workflow
 
 1. Close Point Drop. If an earlier v0.3 engine is running, stop it first.
-2. Extract the ZIP, open the new PointDrop-0.6.0 folder in a terminal.
+2. Extract the ZIP, open the new PointDrop-0.7.0 folder in a terminal.
 3. Run:
 
 ```sh
@@ -36,7 +47,15 @@ sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil xfconf l
 sh install.sh
 ```
 
-Initial dependency installation may require internet. Point Drop itself is offline. If the helper is not executable or needs to be rebuilt for a compatible architecture with GCC installed, run `sh native/build.sh`, then reinstall.
+Initial dependency installation may require internet. Point Drop itself is offline. If the helper is not executable or needs to be rebuilt for a compatible architecture with GCC installed, run `sh native/build.sh`, then reinstall. The ZIP installer preflights the native helper and Python libraries before copying application files. The app advertises its three file types but no longer forces a change to an existing default application; choose Point Drop in the file manager's Open With menu if needed.
+
+To remove the ZIP installation, stop reactive, restore original cursors, and close Point Drop. Then run:
+
+```sh
+sh "${XDG_DATA_HOME:-$HOME/.local/share}/pointdrop-app/launch.sh" --uninstall-user
+```
+
+This removes known application files and matching desktop integration only, retaining the personal library, other files, and customized launchers. If a custom launcher remains, remove it manually in the desktop menu. Old default file associations may need changing through the file manager. The command refuses removal while the library or engine records active cursors. It does not remove a system Debian package.
 
 ## Recover the original cursor
 
@@ -108,8 +127,14 @@ The current reactive sequence is saved locally. Use **Export package** in Reacti
 - GIF imports commit all frames in one manifest write, reject sequences exceeding the existing 32-frame cap, and roll back on ordinary write failure. No-op reactive settings and cursor assignments avoid disk writes. Cursor creation/deletion, frame removal/reordering/clear and role assignments now better preserve the old state on normal save failures; this does not guarantee recovery from power loss or concurrent app instances.
 - The 256px window-border flicker remains a known, unverified X11 compatibility issue. Normal cursor sizes, existing UI, storage formats, and helper behavior have not been intentionally changed.
 
+## Distribution readiness (v0.7.0)
+
+The target is 64-bit Linux Mint XFCE on X11. Python 3.9+, Pillow 9.0.1+, GTK 3/PyGObject/Cairo, glibc 2.34+ and X11 libraries are required. The LANCZOS resizing API now has a fallback for older Pillow releases (including Ubuntu 22.04's Pillow 9.0.1); the actual older OS is not available in development for live testing. No new runtime libraries are bundled or downloaded by the application. Wayland, non-XFCE system cursor integration, other CPU architectures and fresh-machine offline dependency installation are not yet supported release targets.
+
+The Debian package includes a file-integrity manifest for `dpkg --verify pointdrop`. Release checksums are generated separately; releases are not yet digitally signed or hosted publicly. See docs/RELEASE-TESTING.md for the distribution test scope and remaining release gates.
+
 ## Tests and source
-66 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, portable animation round-trip/rollback and legacy file compatibility, GTK stylesheet parsing and both empty editor palettes, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
+76 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, portable animation round-trip/rollback and legacy file compatibility, GTK stylesheet parsing and both empty editor palettes, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v

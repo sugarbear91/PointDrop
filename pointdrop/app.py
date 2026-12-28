@@ -8,7 +8,7 @@ gi.require_version("Gtk","3.0")
 gi.require_version("Gdk","3.0")
 from gi.repository import Gtk,Gdk,GdkPixbuf,GLib,Pango
 from PIL import Image,ImageDraw,ImageEnhance
-from .core import Library, ROLES, load_image, canvas_image, suggest_hotspot, apply, encode_xcursor, map_hotspot, trim_transparency, polygon_cutout, EditHistory, erase_stroke, atomic_json, cleanup_generated_themes, refresh_system_cursors, xfce_get
+from .core import LANCZOS, Library, ROLES, load_image, canvas_image, suggest_hotspot, apply, encode_xcursor, map_hotspot, trim_transparency, polygon_cutout, EditHistory, erase_stroke, atomic_json, cleanup_generated_themes, refresh_system_cursors, xfce_get
 
 from .viewport import Viewport, image_point, brush_radius
 from .reactive import ReactiveProject, ReactiveController, MAX_FRAMES, MAX_SIZE, MAX_ROLES
@@ -387,7 +387,7 @@ class PointDrop(Gtk.Window):
         self.preview.clear();self.status.set_text("Choose or drop a local image to begin.")
         self.update_undo_controls()
     def load_new(self,im,name):
-        self.new_cursor();self.source=im;self.source.thumbnail((1600,1600),Image.Resampling.LANCZOS);self.name.set_text(name);self.refresh()
+        self.new_cursor();self.source=im;self.source.thumbnail((1600,1600),LANCZOS);self.name.set_text(name);self.refresh()
     def open(self,path):
         self.load_new(load_image(path),Path(path).stem)
     def browse(self):
@@ -429,7 +429,7 @@ class PointDrop(Gtk.Window):
         if self.source is None:return
         image=canvas_image(self.source,self.target_size(),self.detail.get_active())
         if auto:self.hotspot=suggest_hotspot(image)
-        preview=image.copy();preview.thumbnail((96,96),Image.Resampling.LANCZOS)
+        preview=image.copy();preview.thumbnail((96,96),LANCZOS)
         self.preview_title.set_text("Actual-size preview" if image.width<=96 else "Scaled preview (96 px)")
         self.preview.set_from_pixbuf(pixbuf(preview))
         warning=" • Large cursors may be limited by display hardware." if image.width>96 else ""
@@ -780,12 +780,11 @@ class PointDrop(Gtk.Window):
     def change_appearance(self,dark):
         self.dark=bool(dark);set_dark(self,self.dark);self.editor.queue_draw()
 
-def main():
+def main(path=None):
     win=PointDrop();win.show_all()
-    if len(sys.argv)>1:
-        path=sys.argv[1]
+    if path is not None:
         def open_package():
             win.attempt(lambda:win.import_package_path(path));return False
         GLib.idle_add(open_package)
     Gtk.main()
-if __name__=="__main__":main()
+if __name__=="__main__":main(sys.argv[1] if len(sys.argv)>1 else None)

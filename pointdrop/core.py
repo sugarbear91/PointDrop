@@ -23,6 +23,8 @@ ROLES = {
  "Grabbing": ("grabbing","closedhand"),
  "Copy": ("copy","dnd-copy","1081e37283d90000800003c07f3ef6bf"),
 }
+# Mint 21 / Ubuntu 22.04 ship Pillow 9.0.x, before the Resampling enum.
+LANCZOS = getattr(Image,"Resampling",Image).LANCZOS
 MAX_IMAGE_PIXELS = 20_000_000
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 MAX_MANIFEST_BYTES = 2_000_000
@@ -80,7 +82,7 @@ def canvas_image(im, size, sharpen=False):
     scale=size/max(im.size)
     dims=(max(1,round(im.width*scale)),max(1,round(im.height*scale)))
     if dims!=im.size:
-        im=im.resize(dims,Image.Resampling.LANCZOS)
+        im=im.resize(dims,LANCZOS)
     if sharpen and size<=64:
         # Contrast enhancement should not destroy the antialiased alpha mask.
         alpha=im.getchannel("A")

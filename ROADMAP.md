@@ -27,7 +27,7 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 - 0.5.1: Mint-inspired native GTK appearance, dedicated app-local styling; no engine or package-format changes. Full visual verification pending.
 - 0.5.2: Basic security hardening: validate and stage imports, strip embedded metadata, private data directory, compiler safeguards, inspect payloads for personal data. Track oversized cursor flicker as an X11 compatibility issue.
 - 0.6.0: Coalesced preview refreshes, tiled checkerboard, bounded thumbnails, faster byte-identical Xcursor encoding, batched GIF import, and save-failure rollback. Target-device performance test pending.
-- 0.7: Verify Debian installation, upgrades/uninstall, resource use and portability. Avoid new categories or independent pairs unless clearly justified. A public release URL and self-contained offline installation for fresh machines still require distribution work.
+- 0.7.0: Read-only installation diagnostics, Pillow 9.0 compatibility fallback, ZIP preflight and safe uninstall, Debian file integrity manifest, SHA-256 release hashes, isolated lifecycle checks. Real clean Mint desktop and APT dependency resolution remain required. Avoid new categories or independent pairs unless clearly justified. A public release URL and fully offline fresh-machine dependency installation still require distribution work.
 - 0.9: Public beta (after clean-machine testing and dependency review).
 - 1.0: Tested Linux stable release and distribution packages.
 - 2.0: Windows adapter and cursor formats; preserve portable collection.

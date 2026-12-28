@@ -20,7 +20,7 @@ Section: graphics
 Priority: optional
 Architecture: amd64
 Maintainer: Point Drop Development <pointdrop@localhost>
-Depends: python3 (>= 3.9), python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, python3-pil, xfconf, libc6 (>= 2.34), libx11-6, libxfixes3, libxcursor1, shared-mime-info, hicolor-icon-theme
+Depends: python3 (>= 3.9), python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, python3-pil (>= 9.0.1), xfconf, libc6 (>= 2.34), libx11-6, libxfixes3, libxcursor1, shared-mime-info, hicolor-icon-theme
 Recommends: desktop-file-utils
 Description: Offline custom cursor creator for Linux XFCE
  Create and edit cursor images, assign roles, and use optional reactive
@@ -38,6 +38,9 @@ install -m 644 pointdrop/icons/pointdrop.png "$stage/usr/share/icons/hicolor/256
 for kind in pointdrop pointdropset pointdropanime; do
   install -m 644 pointdrop/icons/application-x-pointdrop.png "$stage/usr/share/icons/hicolor/256x256/mimetypes/application-x-$kind.png"
 done
-install -m 644 README.md LICENSE "$stage/usr/share/doc/pointdrop/"
+install -m 644 README.md "$stage/usr/share/doc/pointdrop/"
+install -m 644 docs/RELEASE-TESTING.md "$stage/usr/share/doc/pointdrop/"
+install -m 644 LICENSE "$stage/usr/share/doc/pointdrop/copyright"
 # Shared MIME, desktop and icon packages provide dpkg file triggers.
+(cd "$stage" && find usr -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums)
 dpkg-deb --root-owner-group --build "$stage" "$out"
