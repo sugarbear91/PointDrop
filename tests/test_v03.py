@@ -93,6 +93,36 @@ class ReactiveTests(unittest.TestCase):
                 self.assertTrue(ctl.running());self.assertTrue(ReactiveController(self.project,helper).running())
             ctl.stop();self.assertFalse(ctl.running())
         finally:ctl.stop()
+    def test_set_pressed_replaces_existing_frames(self):
+        old=self.project.add_image(Image.new("RGBA",(32,32),"red"),"Old")
+        self.project.add_image(Image.new("RGBA",(32,32),"green"),"Extra")
+        self.project.set_pressed(Image.new("RGBA",(32,32),"blue"),"Cat")
+        reopened=ReactiveProject(self.root)
+        self.assertEqual([f["name"] for f in reopened.data["frames"]],["Cat"])
+        self.assertEqual(len(list(reopened.assets.glob("*.png"))),1)
+        self.assertFalse((reopened.assets/(old["id"]+".png")).exists())
+        self.assertEqual(reopened.frame_image(0).getpixel((48,48)),(0,0,255,255))
+        self.assertEqual(reopened.data["idle"],self.key)
+    def test_set_pressed_save_failure_preserves_sequence(self):
+        old=self.project.add_image(Image.new("RGBA",(32,32),"red"),"Old")
+        with patch.object(self.project,"save",side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                self.project.set_pressed(Image.new("RGBA",(32,32),"blue"),"New")
+        self.assertEqual(self.project.data["frames"],[old])
+        self.assertEqual(len(list(self.project.assets.glob("*.png"))),1)
+    def test_repeated_press_release_with_resource_remapping(self):
+        import subprocess,shutil
+        cc=shutil.which("cc")
+        if not cc:self.skipTest("C compiler unavailable")
+        root=Path(__file__).resolve().parents[1]
+        helper=self.root/"mock-native"
+        subprocess.run([cc,"-std=c11","-Wall","-Wextra","-Werror",
+                        str(root/"native/reactive.c"),str(root/"tests/fake_x11.c"),
+                        "-o",str(helper)],check=True)
+        result=subprocess.run([str(helper),"--run","idle","active","left_ptr","default"],
+                              capture_output=True,text=True,timeout=5)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn("READY",result.stdout)
     def test_native_helper_state(self):
         helper=Path(__file__).resolve().parents[1]/"pointdrop"/"pointdrop-reactive"
         if not helper.is_file():self.skipTest("build native helper first")

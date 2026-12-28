@@ -34,6 +34,27 @@ static int probe(Display *d){
     int event,error,major=2,minor=0;
     return d && XFixesQueryExtension(d,&event,&error) && XFixesQueryVersion(d,&major,&minor) && major>=2;
 }
+/* XFixes may rewrite existing cursor resource IDs. Never reuse a
+ * replacement ID on the next transition; load an independent source. */
+static int apply_state(Display *d,const char *path,int n,char **aliases){
+    Cursor fresh[MAX_ALIASES]={0};
+    for(int i=0;i<n;++i){
+        fresh[i]=XcursorFilenameLoadCursor(d,path);
+        if(!fresh[i]){
+            for(int j=0;j<i;++j)XFreeCursor(d,fresh[j]);
+            fprintf(stderr,"Could not load native cursor file.\n");
+            return 0;
+        }
+    }
+    for(int i=0;i<n;++i){
+        XFixesSetCursorName(d,fresh[i],aliases[i]);
+        XFixesChangeCursorByName(d,fresh[i],aliases[i]);
+    }
+    XSync(d,0);
+    for(int i=0;i<n;++i)XFreeCursor(d,fresh[i]);
+    XSync(d,0);
+    return 1;
+}
 int main(int argc,char **argv){
     if(argc==2 && !strcmp(argv[1],"--self-test")){
         return state(0)==0 && state(LEFT_BUTTON_MASK)==1 && state(1u<<10)==0 ? 0:1;
@@ -45,38 +66,31 @@ int main(int argc,char **argv){
         fprintf(stderr,"Usage: pointdrop-reactive --run idle.xcur active.xcur alias ...\n");XCloseDisplay(d);return 2;
     }
     int n=argc-4;
-    Cursor idle[MAX_ALIASES]={0}, active[MAX_ALIASES]={0};
-    for(int i=0;i<n;++i){
-        idle[i]=XcursorFilenameLoadCursor(d,argv[2]);
-        active[i]=XcursorFilenameLoadCursor(d,argv[3]);
-        if(!idle[i] || !active[i]){fprintf(stderr,"Could not load native cursor files.\n");XCloseDisplay(d);return 3;}
-        XFixesSetCursorName(d,idle[i],argv[i+4]);XFixesSetCursorName(d,active[i],argv[i+4]);
-    }
+    Cursor check=XcursorFilenameLoadCursor(d,argv[3]);
+    if(!check){fprintf(stderr,"Could not load pressed cursor.\n");XCloseDisplay(d);return 3;}
+    XFreeCursor(d,check);
     struct sigaction sa={0};sa.sa_handler=stop;sigemptyset(&sa.sa_mask);
     sigaction(SIGTERM,&sa,NULL);sigaction(SIGINT,&sa,NULL);sigaction(SIGHUP,&sa,NULL);
     Window root=XDefaultRootWindow(d),root_return,child;
-    int rx,ry,wx,wy,last=0;
+    int rx,ry,wx,wy,last=0,armed=0,failed=0;
     unsigned int mask;
-    XSync(d,0);
+    if(!apply_state(d,argv[2],n,argv+4)){XCloseDisplay(d);return 3;}
     puts("READY");fflush(stdout);
     const struct timespec interval={.tv_sec=0,.tv_nsec=20000000L};
     while(running){
         if(XQueryPointer(d,root,&root_return,&child,&rx,&ry,&wx,&wy,&mask)){
             int pressed=state(mask);
-            if(pressed!=last){
-                for(int i=0;i<n;++i)
-                    XFixesChangeCursorByName(d,pressed?active[i]:idle[i],argv[i+4]);
-                XSync(d,0);last=pressed;
+            /* Ignore an already-held activation click until released. */
+            if(!armed){if(!pressed)armed=1;}
+            else if(pressed!=last){
+                if(!apply_state(d,pressed?argv[3]:argv[2],n,argv+4)){failed=1;break;}
+                last=pressed;
             }
         }
         nanosleep(&interval,NULL);
     }
-    /* Restore the selected static idle cursor before exiting. */
-    if(last){
-        for(int i=0;i<n;++i)XFixesChangeCursorByName(d,idle[i],argv[i+4]);
-        XSync(d,0);
-    }
-    for(int i=0;i<n;++i){XFreeCursor(d,idle[i]);XFreeCursor(d,active[i]);}
+    /* Restore idle on every graceful exit, even if the click was held. */
+    if(!apply_state(d,argv[2],n,argv+4))failed=1;
     XCloseDisplay(d);
-    return 0;
+    return failed?3:0;
 }

@@ -20,6 +20,7 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 - 0.2: High-resolution editing, enhanced small-cursor rendering, conservative automatic color removal, color picker, manual outline cutout, optional OpenCV smart selection, master image preservation. Further live GUI feedback and persistent preferences planned.
 - 0.2.1: Alpha feedback update; remove unreliable automated/color-based background tools, retain improved manual outline, adjustable ring-preview eraser, disk-backed session undo, in-place cursor editing and explicit Save as copy. No new dependencies.
 - 0.3: Precision editing controls, GIF/frame-based held reactive normal cursor, experimental native lightweight X11 helper. Live GUI/system testing pending.
+- 0.3.1: Fix reactive state restoration, explicit released/held selection and previews; simulated remapping regression tests. Live user verification pending.
 - 0.4: Collection categories, package cleanup and robust update workflow; expanded widgets and complete theme management removed by user.
 - 0.5: Portable Linux deployment including dependencies; preserve offline editing tools.
 - 1.0: Tested Linux stable release and distribution packages.

@@ -1,11 +1,11 @@
-# Point Drop 0.3.0 — Linux Mint XFCE development release
+# Point Drop 0.3.1 — Linux Mint XFCE development release
 
-Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. The previously validated v0.2.1 remains a separate release.
+Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. The previously validated v0.2.1 remains a separate release.
 
 ## Install / update
 
 1. Close Point Drop. If an earlier v0.3 engine is running, stop it first.
-2. Extract the ZIP, open the new PointDrop-0.3.0 folder in a terminal.
+2. Extract the ZIP, open the new PointDrop-0.3.1 folder in a terminal.
 3. Run:
 
 ```sh
@@ -38,8 +38,8 @@ Initial dependency installation may require internet. Point Drop itself is offli
 ## Reactive normal pointer (experimental)
 1. Create and save an idle cursor at 96 px or smaller.
 2. Create and save one or more active-frame cursors, or prepare a GIF.
-3. Open **Reactive** in the sidebar. Select the idle cursor.
-4. Choose saved frames and Add saved frame, or Import GIF. Reorder or remove frames as needed. For a binary cursor, use just one active frame.
+3. Open **Reactive** in the sidebar. Choose the idle cursor in **Released (0)**.
+4. Choose the desired held image in **Held (1)** and click **Set held cursor**. This replaces any previous frame sequence. For optional multi-frame animation, use Add animation frame or Import GIF. Reorder or remove frames as needed.
 5. Hold **Hold to preview** with the left mouse button to test; release to return to idle.
 6. Click **Enable reactive pointer**. This assigns the selected idle image to Normal, retains previously enabled roles if a Point Drop theme is active, and starts the native helper.
 7. Hold left-click over desktop/application areas using a named normal cursor. Release returns to idle. Some applications may need reopening.
@@ -59,7 +59,7 @@ The current reactive sequence is saved locally, separately from the cursor libra
 - Complete theme management and expanded widgets are not planned; existing simple quick panel remains unchanged.
 
 ## Tests and source
-25 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
+28 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v

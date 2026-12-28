@@ -7,7 +7,17 @@ if ! /usr/bin/python3 -c 'import gi; gi.require_version("Gtk","3.0"); from gi.re
 fi
 root="${XDG_DATA_HOME:-$HOME/.local/share}/pointdrop-app"
 mkdir -p "$root" "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
-cp -R pointdrop launch.sh "$root/"
+# Replace the helper atomically, rather than overwrite a possibly running binary.
+# Stop the old engine from Point Drop before upgrading.
+mkdir -p "$root/pointdrop"
+if [ -f pointdrop/pointdrop-reactive ]; then
+  temp_helper=$(mktemp "$root/pointdrop/.reactive.XXXXXX")
+  cp pointdrop/pointdrop-reactive "$temp_helper"
+  chmod 755 "$temp_helper"
+  mv -f "$temp_helper" "$root/pointdrop/pointdrop-reactive"
+fi
+for source in pointdrop/*.py; do cp "$source" "$root/pointdrop/"; done
+cp launch.sh "$root/"
 desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications/pointdrop.desktop"
 cat > "$desktop" <<EOF
 [Desktop Entry]

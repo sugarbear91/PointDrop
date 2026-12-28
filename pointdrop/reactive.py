@@ -26,6 +26,18 @@ class ReactiveProject:
         frame={"id":ident,"name":str(name)[:100],"delay":max(25,min(2000,int(delay or DEFAULT_DELAY)))}
         self.data["frames"].append(frame)
         self.save();return frame
+    def set_pressed(self,image,name):
+        """Replace the held sequence with one image, preserving old data on save failure."""
+        ident=uuid.uuid4().hex;path=self.assets/(ident+".png")
+        canvas_image(image,MAX_SIZE).save(path)
+        old=self.data["frames"]
+        self.data["frames"]=[{"id":ident,"name":str(name)[:100],"delay":DEFAULT_DELAY}]
+        try:self.save()
+        except Exception:
+            self.data["frames"]=old;path.unlink(missing_ok=True);raise
+        for frame in old:
+            (self.assets/(frame["id"]+".png")).unlink(missing_ok=True)
+        return self.data["frames"][0]
     def add_gif(self,source):
         """Decode composed GIF frames one by one and retain a bounded 96px master."""
         with Image.open(source) as im:

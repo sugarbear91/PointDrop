@@ -172,7 +172,7 @@ class PointDrop(Gtk.Window):
         self.stack=Gtk.Stack();self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE);self.stack.set_transition_duration(120);outer.pack_start(self.stack,True,True,0)
         for name,title in [("create","Create"),("library","My cursors"),("roles","Cursor roles"),("reactive","Reactive"),("settings","Settings")]:
             side.pack_start(button(title,lambda n=name:self.navigate(n)),False,False,0)
-        side.pack_end(label("Offline · Linux\nv0.3.0"),False,False,0)
+        side.pack_end(label("Offline · Linux\nv0.3.1"),False,False,0)
         for n in ["create","library","roles","reactive","settings"]:
             page=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);page.set_border_width(18);self.stack.add_named(page,n);setattr(self,n+"_page",page)
         self.build_create();self.build_library();self.build_roles();self.build_reactive();self.build_settings();self.navigate("create")
@@ -426,23 +426,26 @@ class PointDrop(Gtk.Window):
         self.attempt(lambda:(self.reactive_ctl.stop(),apply(self.lib,set()),self.update_roles(),self.message("Original cursor settings restored.")))
     def build_reactive(self):
         p=self.reactive_page
-        p.pack_start(label("Reactive normal pointer (experimental X11)"),False,False,0)
-        desc=label("Choose an idle cursor, then one or more active frames. Hold the left mouse button to show the active sequence; release to return to idle.")
+        p.pack_start(label("Reactive pointer · normal cursor (X11)"),False,False,0)
+        desc=label("Choose the released cursor (0), then set the held cursor (1). The held image appears only while the left button is down.")
         desc.set_line_wrap(True);p.pack_start(desc,False,False,0)
         self.idle_combo=Gtk.ComboBoxText();self.idle_combo.connect("changed",lambda *_:self.reactive_idle_changed())
         self.frame_combo=Gtk.ComboBoxText()
-        row=Gtk.Box(spacing=8);row.pack_start(label("Idle cursor"),False,False,0);row.pack_start(self.idle_combo,True,True,0);p.pack_start(row,False,False,0)
-        row=Gtk.Box(spacing=8);row.pack_start(self.frame_combo,True,True,0);row.pack_start(button("Add saved frame",self.reactive_add),False,False,0);row.pack_start(button("Import GIF",self.reactive_gif),False,False,0);p.pack_start(row,False,False,0)
+        row=Gtk.Box(spacing=8);row.pack_start(label("Released (0)"),False,False,0);row.pack_start(self.idle_combo,True,True,0);p.pack_start(row,False,False,0)
+        row=Gtk.Box(spacing=8);row.pack_start(label("Held (1)"),False,False,0);row.pack_start(self.frame_combo,True,True,0);row.pack_start(button("Set held cursor",self.reactive_set_pressed),False,False,0);p.pack_start(row,False,False,0)
+        p.pack_start(hbox(button("Add animation frame",self.reactive_add),button("Import GIF",self.reactive_gif)),False,False,0)
         self.frame_list=Gtk.ListBox();self.frame_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         frame_scroll=scrolled(self.frame_list);frame_scroll.set_min_content_height(100);p.pack_start(frame_scroll,True,True,0)
         p.pack_start(hbox(button("Move up",lambda:self.reactive_move(-1)),button("Move down",lambda:self.reactive_move(1)),button("Remove frame",self.reactive_remove),button("Clear frames",self.reactive_clear)),False,False,0)
         self.speed_scale=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,25,200,25);self.speed_scale.set_digits(0);self.speed_scale.set_value(self.reactive_project.data["speed"]);self.speed_scale.set_size_request(160,-1);self.speed_scale.connect("value-changed",lambda c:self.reactive_speed(c))
         p.pack_start(hbox(label("Speed (% of original)"),self.speed_scale),False,False,0)
+        self.reactive_idle_image=Gtk.Image();self.reactive_idle_image.set_size_request(96,96)
+        self.reactive_held_image=Gtk.Image();self.reactive_held_image.set_size_request(96,96)
         self.reactive_image=Gtk.Image();self.reactive_image.set_size_request(96,96)
         preview=Gtk.Button(label="Hold to preview")
         preview.connect("button-press-event",lambda _,e:self.reactive_preview_press(e))
         preview.connect("button-release-event",lambda _,e:self.reactive_preview_release(e))
-        p.pack_start(hbox(label("Preview"),self.reactive_image,preview),False,False,0)
+        p.pack_start(hbox(vbox(label("Released (0)"),self.reactive_idle_image),vbox(label("Held (1)"),self.reactive_held_image),vbox(label("Live preview"),self.reactive_image),preview),False,False,0)
         p.pack_start(hbox(button("Enable reactive pointer",self.reactive_enable),button("Stop reactive",self.reactive_stop),button("Export active animation",self.reactive_export)),False,False,0)
         self.reactive_status=label("Idle");self.reactive_status.set_line_wrap(True);p.pack_start(self.reactive_status,False,False,0)
         self.reactive_populating=False
@@ -451,7 +454,7 @@ class PointDrop(Gtk.Window):
         try:
             self.idle_combo.remove_all();self.frame_combo.remove_all()
             self.idle_combo.append("","Choose a saved cursor")
-            self.frame_combo.append("","Choose a saved frame")
+            self.frame_combo.append("","Choose a saved cursor")
             for key,meta in self.lib.data["items"].items():
                 title=f"{meta['name']} · {meta['size']} px"
                 if meta["size"]<=MAX_SIZE:self.idle_combo.append(key,title)
@@ -464,7 +467,7 @@ class PointDrop(Gtk.Window):
         self.update_frames()
     def reactive_idle_changed(self):
         if getattr(self,"reactive_populating",True):return
-        self.reactive_project.set_idle(self.idle_combo.get_active_id() or None);self.stop_reactive_preview()
+        self.reactive_project.set_idle(self.idle_combo.get_active_id() or None);self.update_frames()
     def update_frames(self,select=None):
         for row in self.frame_list.get_children():self.frame_list.remove(row)
         for i,frame in enumerate(self.reactive_project.data["frames"]):
@@ -478,9 +481,16 @@ class PointDrop(Gtk.Window):
         self.stop_reactive_preview()
         running=self.reactive_ctl.running()
         self.reactive_status.set_text(("Engine running. Re-enable to apply any new edits." if running else "Engine stopped. Enable to use the sequence on your desktop.")+f"  {len(self.reactive_project.data['frames'])}/{MAX_FRAMES} frames · max {MAX_SIZE} px.")
+    def reactive_set_pressed(self):
+        key=self.frame_combo.get_active_id()
+        if not key:return self.message("Choose a saved held cursor.")
+        def work():
+            self.reactive_project.set_pressed(self.lib.master(key),self.lib.data["items"][key]["name"])
+            self.update_frames(0)
+        self.attempt(work)
     def reactive_add(self):
         key=self.frame_combo.get_active_id()
-        if not key:return self.message("Choose a saved frame.")
+        if not key:return self.message("Choose a saved cursor.")
         def work():
             self.reactive_project.add_image(self.lib.master(key),self.lib.data["items"][key]["name"]);self.update_frames(len(self.reactive_project.data["frames"])-1)
         self.attempt(work)
@@ -505,8 +515,15 @@ class PointDrop(Gtk.Window):
         self.reactive_preview_frames=[]
         key=self.reactive_project.data.get("idle")
         if key in self.lib.data["items"]:
-            self.reactive_image.set_from_pixbuf(pixbuf(self.lib.image(key)))
-        else:self.reactive_image.clear()
+            image=self.lib.image(key);self.reactive_image.set_from_pixbuf(pixbuf(image))
+            self.reactive_idle_image.set_from_pixbuf(pixbuf(image))
+        else:
+            self.reactive_image.clear();self.reactive_idle_image.clear()
+        if self.reactive_project.data["frames"]:
+            frame=self.reactive_project.frame_image(0)
+            if key in self.lib.data["items"]:frame=canvas_image(frame,self.lib.data["items"][key]["size"])
+            self.reactive_held_image.set_from_pixbuf(pixbuf(frame))
+        else:self.reactive_held_image.clear()
     def reactive_preview_press(self,e):
         if e.button!=1:return False
         def work():
@@ -554,7 +571,7 @@ class PointDrop(Gtk.Window):
         p.pack_start(button("Open quick panel",self.quick_panel),False,False,0)
         p.pack_start(label("Local collection: "+str(self.lib.path)),False,False,0)
         p.pack_start(label("No network connections or accounts required."),False,False,0)
-        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.3.0"),False,False,0)
+        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.3.1"),False,False,0)
 
 def main():
     win=PointDrop();win.show_all();Gtk.main()
