@@ -7,6 +7,7 @@ out="${1:-../PointDrop-Linux-v$version-amd64.deb}"
 case "$out" in /*) ;; *) out="$(pwd)/$out";; esac
 [ -x pointdrop/pointdrop-reactive ] || sh native/build.sh
 stage=$(mktemp -d)
+chmod 755 "$stage"
 trap 'rm -rf "$stage"' EXIT HUP INT TERM
 mkdir -p "$stage/DEBIAN" "$stage/usr/lib/pointdrop/pointdrop/icons" "$stage/usr/bin" \
  "$stage/usr/share/applications" "$stage/usr/share/mime/packages" \

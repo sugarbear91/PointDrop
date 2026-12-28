@@ -1,12 +1,10 @@
 """Portable reactive package exchange; no platform-specific settings or executable code."""
 import copy
-import io
 import json
 import uuid
 import zipfile
 from pathlib import Path
-from PIL import Image
-from .core import ROLES
+from .core import ROLES, package_entries, package_manifest, package_png, png_bytes
 from .reactive import MAX_FRAMES, MAX_ROLES, MAX_SIZE
 
 PACKAGE_SUFFIXES=(".pdrop",".pdropset",".pdropanime")
@@ -17,15 +15,6 @@ def with_suffix(path,suffix):
     if path.suffix.lower()==suffix:return path
     if path.suffix.lower() in PACKAGE_SUFFIXES:return path.with_suffix(suffix)
     return path.with_name(path.name+suffix)
-
-def png_bytes(image):
-    stream=io.BytesIO();image.save(stream,format="PNG");return stream.getvalue()
-
-def bounded_png(z,name,maximum,exact=None):
-    with Image.open(io.BytesIO(z.read(name))) as im:
-        if im.format!="PNG" or max(im.size)>maximum or min(im.size)<1 or (exact and im.size!=exact):
-            raise ValueError("Invalid image dimensions or format in animation package.")
-        return im.convert("RGBA")
 
 def export_animation(project,lib,path):
     project.render(lib);project.aliases()
@@ -45,18 +34,17 @@ def export_animation(project,lib,path):
             if max(master.size)<=1600:z.writestr("master.png",png_bytes(master))
             for i in range(len(frames)):
                 z.writestr(f"frames/{i}.png",png_bytes(project.frame_image(i)))
+            package_entries(z,MAX_FRAMES+3,20_000_000)
+        if temp.stat().st_size>20_000_000:raise ValueError("Animation package exceeds size limit.")
         temp.replace(path)
     finally:temp.unlink(missing_ok=True)
 
 def read_animation(path):
     """Fully validate all package content before changing the local library."""
+    if Path(path).stat().st_size>20_000_000:raise ValueError("Animation package exceeds size limit.")
     with zipfile.ZipFile(path) as z:
-        infos=z.infolist()
-        if len(infos)>MAX_FRAMES+3 or sum(i.file_size for i in infos)>20_000_000:
-            raise ValueError("Animation package exceeds size limit.")
-        names=[i.filename for i in infos]
-        if len(set(names))!=len(names):raise ValueError("Duplicate package entries.")
-        m=json.loads(z.read("manifest.json"))
+        names=package_entries(z,MAX_FRAMES+3,20_000_000)
+        m=package_manifest(z)
         if m.get("format")!=ANIMATION_FORMAT or m.get("trigger")!="left-hold":
             raise ValueError("Unsupported Point Drop animation format or trigger.")
         frames=m.get("frames")
@@ -67,18 +55,20 @@ def read_animation(path):
             raise ValueError("Invalid animation roles.")
         speed=m.get("speed")
         if type(speed)!=int or not 25<=speed<=200:raise ValueError("Invalid animation speed.")
-        idle=bounded_png(z,"idle.png",MAX_SIZE)
-        meta=m.get("idle",{});hotspot=meta.get("hotspot")
+        idle=package_png(z,"idle.png",MAX_SIZE)
+        meta=m.get("idle",{})
+        if not isinstance(meta,dict):raise ValueError("Invalid released cursor metadata.")
+        hotspot=meta.get("hotspot")
         if idle.width!=idle.height or not isinstance(hotspot,list) or len(hotspot)!=2 or not all(type(v)==int and 0<=v<idle.width for v in hotspot) or not isinstance(meta.get("name"),str):
             raise ValueError("Invalid released cursor.")
-        master=bounded_png(z,"master.png",1600) if "master.png" in names else idle.copy()
+        master=package_png(z,"master.png",1600) if "master.png" in names else idle.copy()
         expected={"manifest.json","idle.png"}|({"master.png"} if "master.png" in names else set())|{f"frames/{i}.png" for i in range(len(frames))}
         if set(names)!=expected:raise ValueError("Unexpected animation package entries.")
         loaded=[]
         for i,frame in enumerate(frames):
             if not isinstance(frame,dict) or not isinstance(frame.get("name"),str) or type(frame.get("delay"))!=int or not 25<=frame["delay"]<=2000:
                 raise ValueError("Invalid frame metadata.")
-            image=bounded_png(z,f"frames/{i}.png",MAX_SIZE,(MAX_SIZE,MAX_SIZE))
+            image=package_png(z,f"frames/{i}.png",MAX_SIZE,(MAX_SIZE,MAX_SIZE))
             if not image.getchannel("A").getbbox():raise ValueError("Fully transparent held frame.")
             loaded.append((frame,image))
         return m,idle,master,loaded

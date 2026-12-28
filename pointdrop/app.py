@@ -376,7 +376,9 @@ class PointDrop(Gtk.Window):
         uris=data.get_uris();success=False
         if uris:
             try:
-                path,_host=GLib.filename_from_uri(uris[0]);self.open(path);success=True
+                path,host=GLib.filename_from_uri(uris[0])
+                if host and host!="localhost":raise ValueError("Choose a local image.")
+                self.open(path);success=True
             except Exception as e:self.message(e,True)
         Gtk.drag_finish(context,success,False,time)
     def paste(self):

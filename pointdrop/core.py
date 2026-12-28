@@ -1,5 +1,5 @@
 """Portable image processing and Xcursor encoding; no GUI imports."""
-import io, json, os, struct, subprocess, uuid, zipfile, shutil, tempfile, re
+import io, json, os, struct, subprocess, uuid, zipfile, shutil, tempfile, re, copy, stat
 from datetime import datetime, timezone
 from pathlib import Path
 from PIL import Image, ImageOps, ImageEnhance, ImageChops, ImageDraw, ImageFilter
@@ -25,12 +25,54 @@ ROLES = {
 }
 MAX_IMAGE_PIXELS = 20_000_000
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+MAX_MANIFEST_BYTES = 2_000_000
+MAX_PACKAGE_BYTES = 100_000_000
+
+def clean_rgba(im):
+    # Keep visual pixels, not original camera/location/text metadata.
+    out=im.convert("RGBA")
+    out.info.clear()
+    return out
+
+def package_entries(z,max_entries,max_bytes):
+    infos=z.infolist()
+    if len(infos)>max_entries or sum(i.file_size for i in infos)>max_bytes:
+        raise ValueError("Package exceeds size limit.")
+    names=[i.filename for i in infos]
+    if len(set(names))!=len(names):raise ValueError("Duplicate package entries.")
+    if any(i.is_dir() or i.flag_bits & 1 or i.compress_type not in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED) or
+           stat.S_IFMT(i.external_attr>>16) not in (0,stat.S_IFREG) for i in infos):
+        raise ValueError("Unsupported package entry type.")
+    return set(names)
+
+def package_manifest(z):
+    if z.getinfo("manifest.json").file_size>MAX_MANIFEST_BYTES:
+        raise ValueError("Package manifest exceeds size limit.")
+    def pairs(items):
+        result={}
+        for key,value in items:
+            if key in result:raise ValueError("Duplicate manifest key.")
+            result[key]=value
+        return result
+    m=json.loads(z.read("manifest.json"),object_pairs_hook=pairs)
+    if not isinstance(m,dict):raise ValueError("Invalid package manifest.")
+    return m
+
+def package_png(z,name,maximum,exact=None):
+    with Image.open(io.BytesIO(z.read(name)),formats=["PNG"]) as im:
+        if max(im.size)>maximum or min(im.size)<1 or (exact and im.size!=exact) or getattr(im,"n_frames",1)!=1:
+            raise ValueError("Invalid package image dimensions or format.")
+        return clean_rgba(im)
+
+def png_bytes(im):
+    buf=io.BytesIO();clean_rgba(im).save(buf,format="PNG");return buf.getvalue()
+
 DATA = Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local/share"))/"pointdrop"
 
 def load_image(source):
     with Image.open(source) as im:
         if im.width*im.height > MAX_IMAGE_PIXELS: raise ValueError("Image too large (20 megapixel limit).")
-        return ImageOps.exif_transpose(im).convert("RGBA")
+        return clean_rgba(ImageOps.exif_transpose(im))
 
 def canvas_image(im, size, sharpen=False):
     """Render from the master exactly once, preserving aspect ratio and alpha."""
@@ -94,9 +136,12 @@ def encode_xcursor(frames):
     return struct.pack("<4I",0x72756358,16,0x10000,len(frames))+b"".join(toc)+b"".join(chunks)
 
 def atomic_json(path,obj):
-    tmp=path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(obj,indent=2),encoding="utf-8")
-    tmp.replace(path)
+    fd,name=tempfile.mkstemp(prefix="."+path.name+".",dir=path.parent)
+    tmp=Path(name)
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8") as f:json.dump(obj,f,indent=2)
+        tmp.replace(path)
+    finally:tmp.unlink(missing_ok=True)
 
 class EditHistory:
     """Disk-backed per-image undo history; no fixed eight-edit limit."""
@@ -142,7 +187,12 @@ def utc_now():return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 class Library:
     def __init__(self, path=DATA):
-        self.path=Path(path); self.path.mkdir(parents=True,exist_ok=True)
+        self.path=Path(path); self.path.mkdir(parents=True,exist_ok=True,mode=0o700)
+        # Existing installations may have used the default umask; protect the
+        # whole app-specific directory without touching any parent directory.
+        if self.path.is_symlink() or self.path.stat().st_uid!=os.getuid():
+            raise ValueError("Point Drop data folder must be a local directory owned by you.")
+        self.path.chmod(0o700)
         self.images=self.path/"images"; self.images.mkdir(exist_ok=True)
         self.masters=self.path/"masters"; self.masters.mkdir(exist_ok=True)
         self.db=self.path/"library.json"
@@ -156,8 +206,8 @@ class Library:
             suffix=f" ({num})";candidate=base[:100-len(suffix)]+suffix;num+=1
         return candidate
     def add(self,name,im,hotspot,master=None,detail=True):
-        key=uuid.uuid4().hex; im.save(self.images/(key+".png"))
-        if master is not None:master.save(self.masters/(key+".png"))
+        key=uuid.uuid4().hex; clean_rgba(im).save(self.images/(key+".png"))
+        if master is not None:clean_rgba(master).save(self.masters/(key+".png"))
         self.data["items"][key]={"name":self.unique_name(name),"size":im.width,"hotspot":list(hotspot),"favorite":False,"revision":1,"updated":utc_now(),"detail":bool(detail)}
         self.save(); return key
     def update(self,key,name,im,hotspot,master,detail=True):
@@ -169,7 +219,7 @@ class Library:
         backups={p:p.read_bytes() if p.exists() else None for p in final}
         old_meta=meta.copy()
         try:
-            im.save(staged[0]);master.save(staged[1])
+            clean_rgba(im).save(staged[0]);clean_rgba(master).save(staged[1])
             for src,dst in zip(staged,final):src.replace(dst)
             meta.update(name=self.unique_name(name,exclude=key),size=im.width,hotspot=list(hotspot),revision=int(meta.get("revision",1))+1,updated=utc_now(),detail=bool(detail))
             self.save()
@@ -199,39 +249,83 @@ class Library:
         kind="set" if keys is None else "cursor" if len(keys)==1 else "set"
         keys=list(self.data["items"]) if keys is None else list(keys)
         manifest={"format":"pointdrop-1","kind":kind,"items":{k:self.data["items"][k] for k in keys},"roles":{r:k for r,k in self.data["roles"].items() if k in keys}}
-        with zipfile.ZipFile(path,"w",zipfile.ZIP_DEFLATED) as z:
-            z.writestr("manifest.json",json.dumps(manifest))
-            for k in keys:
-                z.write(self.images/(k+".png"),"images/"+k+".png")
-                master=self.masters/(k+".png")
-                if master.exists():z.write(master,"masters/"+k+".png")
+        # Do not replace an existing backup unless the new export is complete
+        # and fits our own import limits.
+        path=Path(path);fd,name=tempfile.mkstemp(prefix="."+path.name+".",dir=path.parent)
+        os.close(fd);temp=Path(name)
+        try:
+            pixels=0
+            with zipfile.ZipFile(temp,"w",zipfile.ZIP_DEFLATED) as z:
+                z.writestr("manifest.json",json.dumps(manifest))
+                for k in keys:
+                    im=self.image(k);pixels+=im.width*im.height
+                    z.writestr("images/"+k+".png",png_bytes(im))
+                    master_path=self.masters/(k+".png")
+                    if master_path.exists():
+                        master=self.master(k);pixels+=master.width*master.height
+                        if max(master.size)>1600:raise ValueError("Master exceeds package image dimensions.")
+                        z.writestr("masters/"+k+".png",png_bytes(master))
+                    if pixels>64_000_000:raise ValueError("Collection exceeds decoded image limit. Export smaller collections or individual cursors.")
+                package_entries(z,1001,MAX_PACKAGE_BYTES)
+                if z.getinfo("manifest.json").file_size>MAX_MANIFEST_BYTES:raise ValueError("Package manifest exceeds size limit.")
+            if temp.stat().st_size>MAX_PACKAGE_BYTES:raise ValueError("Package exceeds size limit.")
+            temp.replace(path)
+        finally:temp.unlink(missing_ok=True)
     def import_pack(self,path):
-        with zipfile.ZipFile(path) as z:
-            if len(z.infolist())>1001 or sum(i.file_size for i in z.infolist())>100_000_000: raise ValueError("Package exceeds size limit.")
-            manifest=json.loads(z.read("manifest.json"))
-            if manifest.get("format")!="pointdrop-1": raise ValueError("Not a Point Drop cursor or set package.")
-            if manifest.get("kind")=="cursor" and len(manifest["items"])!=1:raise ValueError("Invalid single-cursor package.")
-            # Validate entire archive before changing the local collection.
-            staged=[]
-            for key,meta in manifest["items"].items():
-                if len(key)!=32 or any(c not in "0123456789abcdef" for c in key): raise ValueError("Invalid image ID.")
-                im=load_image(io.BytesIO(z.read("images/"+key+".png")))
-                h=meta["hotspot"]
-                if im.width!=im.height or im.width>256 or len(h)!=2 or not all(type(v)==int for v in h) or not(0<=h[0]<im.width and 0<=h[1]<im.height): raise ValueError("Invalid cursor data.")
-                if not isinstance(meta.get("name"),str): raise ValueError("Invalid name.")
-                master_name="masters/"+key+".png"
-                master=load_image(io.BytesIO(z.read(master_name))) if master_name in z.namelist() else None
-                if master is not None and max(master.size)>1600:raise ValueError("Invalid master image dimensions.")
-                staged.append((key,meta,im,h,master))
-            mapping={}
-            for key,meta,im,h,master in staged:
-                new=self.add(meta["name"],im,h,master,meta.get("detail",True)); mapping[key]=new
-                self.data["items"][new]["revision"]=max(1,meta.get("revision",1)) if type(meta.get("revision",1))==int else 1
-                self.data["items"][new]["favorite"]=bool(meta.get("favorite"))
-            # Imported role assignments fill empty slots only.
-            for role,key in manifest.get("roles",{}).items():
-                if role in ROLES and key in mapping: self.data["roles"].setdefault(role,mapping[key])
-            self.save(); return len(mapping)
+        # Validate into a private temporary directory, retaining at most one
+        # decoded master in memory at a time. Never extract archive paths.
+        if Path(path).stat().st_size>MAX_PACKAGE_BYTES:raise ValueError("Package exceeds size limit.")
+        with tempfile.TemporaryDirectory(prefix="import-",dir=self.path) as temp, zipfile.ZipFile(path) as z:
+            names=package_entries(z,1001,MAX_PACKAGE_BYTES)
+            manifest=package_manifest(z)
+            items=manifest.get("items");roles=manifest.get("roles",{})
+            if manifest.get("format")!="pointdrop-1" or manifest.get("kind") not in (None,"cursor","set") or not isinstance(items,dict) or not isinstance(roles,dict):
+                raise ValueError("Invalid Point Drop cursor or set package.")
+            if len(items)>1000 or (manifest.get("kind")=="cursor" and len(items)!=1):
+                raise ValueError("Invalid cursor count.")
+            if any(not isinstance(key,str) or key not in items for key in roles.values()):
+                raise ValueError("Invalid role assignment.")
+            staged=[];expected={"manifest.json"}
+            # Also cap decoded image data across the archive to limit disk and CPU use.
+            pixels=0
+            for key,meta in items.items():
+                if not re.fullmatch(r"[0-9a-f]{32}",key) or not isinstance(meta,dict):raise ValueError("Invalid image ID or metadata.")
+                h=meta.get("hotspot");name=meta.get("name")
+                if not isinstance(name,str) or not isinstance(h,list) or len(h)!=2 or not all(type(v)==int for v in h):
+                    raise ValueError("Invalid cursor metadata.")
+                image_name="images/"+key+".png";master_name="masters/"+key+".png"
+                im=package_png(z,image_name,256);expected.add(image_name)
+                if im.width!=im.height or not all(0<=v<im.width for v in h):raise ValueError("Invalid cursor data.")
+                pixels+=im.width*im.height
+                im.save(Path(temp)/(key+".png"))
+                if master_name in names:
+                    master=package_png(z,master_name,1600);expected.add(master_name)
+                    pixels+=master.width*master.height
+                    if pixels>64_000_000:raise ValueError("Package exceeds decoded image limit.")
+                    master.save(Path(temp)/(key+".master.png"))
+                    del master
+                if pixels>64_000_000:raise ValueError("Package exceeds decoded image limit.")
+                staged.append((key,meta,im.width))
+            if names!=expected:raise ValueError("Unexpected package entries.")
+            previous=copy.deepcopy(self.data);mapping={};created=[]
+            try:
+                for key,meta,size in staged:
+                    new=uuid.uuid4().hex;mapping[key]=new
+                    for src,dst in ((Path(temp)/(key+".png"),self.images/(new+".png")),
+                                    (Path(temp)/(key+".master.png"),self.masters/(new+".png"))):
+                        if src.exists():created.append(dst);src.replace(dst)
+                    revision=meta.get("revision",1)
+                    self.data["items"][new]={"name":self.unique_name(meta["name"]),"size":size,"hotspot":meta["hotspot"],
+                        "favorite":bool(meta.get("favorite")),"revision":max(1,min(1_000_000,revision)) if type(revision)==int else 1,
+                        "updated":utc_now(),"detail":bool(meta.get("detail",True))}
+                for role,key in roles.items():
+                    if role in ROLES:self.data["roles"].setdefault(role,mapping[key])
+                self.save()
+            except Exception:
+                self.data=previous
+                for target in created:target.unlink(missing_ok=True)
+                raise
+            return len(mapping)
 
 def xfce_get():
     return subprocess.check_output(["xfconf-query","-c","xsettings","-p","/Gtk/CursorThemeName"],text=True,stderr=subprocess.STDOUT).strip()

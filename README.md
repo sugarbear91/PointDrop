@@ -1,6 +1,6 @@
-# Point Drop 0.5.1 — Linux Mint XFCE development release
+# Point Drop 0.5.2 — Linux Mint XFCE development release
 
-Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. v0.4.1 corrects restoration bookkeeping, adds best-effort native named-cursor refresh, and safely cleans obsolete generated themes. v0.5.0 adds three portable file types and a Debian package for Linux Mint/Ubuntu-family amd64 X11 XFCE systems. v0.5.1 is a presentation-only Mint-inspired GTK refresh: icon navigation, highlighted current page, restrained green accents, clearer editing workspace, dark/light palettes, and scrollable longer pages. Cursor processing, reactive engine, package formats, storage and dependencies are unchanged. The previously validated v0.2.1 remains a separate release.
+Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. v0.4.1 corrects restoration bookkeeping, adds best-effort native named-cursor refresh, and safely cleans obsolete generated themes. v0.5.0 adds three portable file types and a Debian package for Linux Mint/Ubuntu-family amd64 X11 XFCE systems. v0.5.1 is a presentation-only Mint-inspired GTK refresh: icon navigation, highlighted current page, restrained green accents, clearer editing workspace, dark/light palettes, and scrollable longer pages. Cursor processing, reactive engine, package formats, storage and dependencies are unchanged. v0.5.2 hardens portable imports, strips image metadata on export, makes library data private, and enables compiler hardening for the helper. No cursor behavior or interface redesign.
 
 ## Install / update
 
@@ -10,7 +10,7 @@ Stop reactive and close the previous Point Drop window. Download the amd64 .deb 
 
 ```sh
 cd ~/Downloads
-sudo apt install ./PointDrop-Linux-v0.5.1-amd64.deb && pointdrop
+sudo apt install ./PointDrop-Linux-v0.5.2-amd64.deb && pointdrop
 ```
 
 APT resolves missing dependencies from the configured Linux repositories; installation may require internet and administrator approval. The actual app runs as a normal user and requires no network after installation. On first launch the command migrates the old ZIP-generated launcher (retaining a backup) to avoid shadowing the new system package. It does not delete your collection or previous app files. The Debian package installs application files under /usr/lib/pointdrop; user data remains under the same XDG data location. This is not a self-contained offline installer for a fresh machine, and the package has been inspected/extracted/tested in development but not installed on the user's actual Mint laptop yet.
@@ -20,7 +20,7 @@ To uninstall the system package, restore original cursors first (using the app o
 ### ZIP / existing installation workflow
 
 1. Close Point Drop. If an earlier v0.3 engine is running, stop it first.
-2. Extract the ZIP, open the new PointDrop-0.5.1 folder in a terminal.
+2. Extract the ZIP, open the new PointDrop-0.5.2 folder in a terminal.
 3. Run:
 
 ```sh
@@ -91,8 +91,17 @@ The current reactive sequence is saved locally. Use **Export package** in Reacti
 - **.pdropanime:** a released cursor, held-frame sequence, shared reactive roles and timing. Loading replaces the current editable sequence only after confirmation when applicable; existing saved cursor items are retained. The user manually activates it.
 - Complete theme management and expanded widgets are not planned; existing simple quick panel remains unchanged.
 
+## Security and privacy (v0.5.2)
+
+- New installations on a fresh user account start with an empty library and no configured reactive frames. Upgrades keep that account's existing collection. Neither release package contains personal cursor images, saved role assignments, or reactive projects.
+- The library is stored in `$XDG_DATA_HOME/pointdrop` (normally `~/.local/share/pointdrop`). The directory must be owned by the user and not a symbolic link; Point Drop sets its access mode to 0700. JSON updates use private temporary files and atomic replacement.
+- Imports validate archive names, entry counts, file sizes, manifests and PNG dimensions. Archive paths are never extracted to disk. Sets are staged privately on disk before committing and rolled back on ordinary write failure. Sets are limited to 100 MB (archive and uncompressed ZIP contents), 1001 entries, and 64 million decoded pixels; animations to 20 MB and 32 held frames. Oversized sets can be shared as individual cursors instead.
+- Image imports and portable exports strip embedded image metadata such as camera GPS tags. The visible image and user-chosen cursor names remain part of a shared cursor package. Existing source photographs are not modified; old portable exports must be exported again to remove embedded metadata.
+- Native helper built with stack protection, fortified library calls, PIE and full RELRO. Code inspection found no network client, telemetry, dynamic execution of package content, or automatic engine startup. This is not a full security audit; malicious image parser inputs, X11's shared session model, resource exhaustion, concurrent instances and dependency vulnerabilities remain possible. Keep distribution packages and system libraries updated. Do not run Point Drop as root.
+- A public release still needs clean-machine testing, dependency advisory checks, and signed releases from a trusted distribution location.
+
 ## Tests and source
-42 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, portable animation round-trip/rollback and legacy file compatibility, GTK stylesheet parsing and both empty editor palettes, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
+53 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, portable animation round-trip/rollback and legacy file compatibility, GTK stylesheet parsing and both empty editor palettes, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v
