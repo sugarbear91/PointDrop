@@ -1,6 +1,18 @@
-# Point Drop 0.8.0 — Linux Mint XFCE development release
+# Point Drop
 
-Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. v0.4.1 corrects restoration bookkeeping, adds best-effort native named-cursor refresh, and safely cleans obsolete generated themes. v0.5.0 adds three portable file types and a Debian package for Linux Mint/Ubuntu-family amd64 X11 XFCE systems. v0.5.1 is a presentation-only Mint-inspired GTK refresh: icon navigation, highlighted current page, restrained green accents, clearer editing workspace, dark/light palettes, and scrollable longer pages. Cursor processing, reactive engine, package formats, storage and dependencies are unchanged. v0.5.2 hardens portable imports, strips image metadata on export, makes library data private, and enables compiler hardening for the helper. No cursor behavior or interface redesign. v0.6.0 improves editing/rendering efficiency and save-failure handling without changing portable formats, the native reactive helper or dependencies. v0.7.0 prepares distribution with read-only diagnostics, an older-Pillow compatibility fallback, safe ZIP uninstall, and package integrity checks.
+**Turn any image into a custom mouse pointer.** Point Drop is a free, offline-first, open-source cursor editor for Linux Mint XFCE on X11 (64-bit).
+
+![Point Drop icon](pointdrop/icons/pointdrop.png)
+
+- Drag and drop, paste, or import an image; crop, outline, erase and preview.
+- Set an accurate click point and choose a size from 16 to 256 px.
+- Save and assign different images to system cursor roles.
+- Optionally animate selected roles while the left mouse button is held (experimental X11 helper).
+- Export and share cursor packages without an account or internet connection.
+
+**Current version:** v0.8.0 development release. Windows 11 and macOS are planned, not supported today. The Linux public beta is pending clean-machine testing; the application runs offline once its dependencies are installed. GitHub release downloads will be added when distribution is ready.
+
+[Roadmap](ROADMAP.md) · [Report a bug](https://github.com/sugarbear91/PointDrop/issues) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
 ## Install / update
 
