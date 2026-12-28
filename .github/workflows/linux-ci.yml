@@ -1,0 +1,33 @@
+name: Linux CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install development dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil xfconf libx11-dev libxfixes-dev libxcursor-dev
+      - name: Build native helper
+        run: sh native/build.sh
+      - name: Run regression suite
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+      - name: Check runtime components
+        run: sh launch.sh --check-install
+      - name: Build Debian package
+        run: |
+          sh packaging/build-deb.sh "$RUNNER_TEMP/pointdrop-test.deb"
+          dpkg-deb --info "$RUNNER_TEMP/pointdrop-test.deb"
