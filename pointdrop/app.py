@@ -1,5 +1,7 @@
 """Native GTK 3 desktop front end for Linux Mint/Xfce."""
 import io, os, sys, json
+from collections import OrderedDict
+import cairo
 from pathlib import Path
 import gi
 gi.require_version("Gtk","3.0")
@@ -30,7 +32,7 @@ def preview_card(title,image):
     return box
 def pixbuf(im):
     # Avoid PNG encoding/decoding on every eraser stroke.
-    rgba=im.convert("RGBA")
+    rgba=im if im.mode=="RGBA" else im.convert("RGBA")
     raw=GLib.Bytes.new(rgba.tobytes())
     return GdkPixbuf.Pixbuf.new_from_bytes(raw,GdkPixbuf.Colorspace.RGB,True,8,rgba.width,rgba.height,rgba.width*4)
 def scrolled(child):
@@ -43,6 +45,25 @@ def vbox(*widgets):
     box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
     for w in widgets: box.pack_start(w,False,False,0)
     return box
+
+class ThumbnailCache:
+    """Small LRU of display-size pixels; never cache full-resolution masters."""
+    def __init__(self,limit=128):
+        self.limit=limit;self.entries=OrderedDict()
+    def get(self,key,loader):
+        if key in self.entries:self.entries.move_to_end(key);return self.entries[key]
+        value=loader();self.entries[key]=value
+        if len(self.entries)>self.limit:self.entries.popitem(last=False)
+        return value
+
+def checkerboard(cr,x,y,w,h):
+    """Repeat one 24px tile instead of drawing hundreds of individual squares."""
+    tile=cairo.ImageSurface(cairo.FORMAT_RGB24,24,24)
+    ctx=cairo.Context(tile);ctx.set_source_rgb(.85,.85,.85);ctx.paint()
+    ctx.set_source_rgb(.68,.68,.68);ctx.rectangle(12,0,12,12);ctx.rectangle(0,12,12,12);ctx.fill()
+    pattern=cairo.SurfacePattern(tile);pattern.set_extend(cairo.EXTEND_REPEAT);pattern.set_filter(cairo.FILTER_NEAREST)
+    cr.save();cr.rectangle(x,y,w,h);cr.clip();cr.translate(x,y)
+    cr.set_source(pattern);cr.paint();cr.restore()
 
 class Editor(Gtk.DrawingArea):
     def __init__(self, app):
@@ -94,13 +115,8 @@ class Editor(Gtk.DrawingArea):
         iw,ih=self.render_cache.get_width(),self.render_cache.get_height()
         x,y,ww,hh,_,_=self.view.geometry(w,h,iw,ih)
         self.geometry=(x,y,ww,hh,iw,ih)
-        # Checkerboard only in the visible area, independent of zoom level.
-        import math
-        i0=max(0,math.floor(-x/12));i1=min(math.ceil(ww/12),math.ceil((w-x)/12))
-        j0=max(0,math.floor(-y/12));j1=min(math.ceil(hh/12),math.ceil((h-y)/12))
-        for j in range(j0,j1):
-            for i in range(i0,i1):
-                c=.68 if (i+j)%2 else .85;cr.set_source_rgb(c,c,c);cr.rectangle(x+i*12,y+j*12,min(12,ww-i*12),min(12,hh-j*12));cr.fill()
+        # Cairo clips the repeated tile to the visible canvas automatically.
+        checkerboard(cr,x,y,ww,hh)
         cr.save();cr.rectangle(x,y,ww,hh);cr.clip();cr.translate(x,y);cr.scale(ww/iw,hh/ih)
         Gdk.cairo_set_source_pixbuf(cr,self.render_cache,0,0);cr.paint();cr.restore()
         mode=self.app.mode.get_active_text()
@@ -185,6 +201,8 @@ class Editor(Gtk.DrawingArea):
             if p is not None:
                 a,b=self.start;c,d=p
                 if abs(a-c)>1 and abs(b-d)>1:self.app.replace_source(self.app.source.crop((min(a,c),min(b,d),max(a,c)+1,max(b,d)+1)))
+        if self.start is not None and self.app.mode.get_active_text()=="Erase":
+            self.app.flush_preview()
         self.start=self.end=None;self.queue_draw()
     def leave(self,_,e):
         self.hover=None;self.queue_draw()
@@ -194,6 +212,7 @@ class PointDrop(Gtk.Window):
         super().__init__(title="Point Drop"); self.set_default_size(980,680); self.set_size_request(760,600)
         self.connect("destroy",self.on_destroy)
         self.lib=Library();self.reactive_project=ReactiveProject(self.lib.path);self.reactive_ctl=ReactiveController(self.reactive_project);self.reactive_timer=None;self.reactive_preview_frames=[];self.reactive_preview_index=0;self.source=None;self.history=EditHistory();self.edit_key=None;self.hotspot=(0,0);self.last_size=48;self.quick_window=None;self.dark=True
+        self.preview_timer=None;self.thumbnails=ThumbnailCache()
         self.ui_path=self.lib.path/"ui.json"
         try:self.ui_prefs=json.loads(self.ui_path.read_text())
         except (OSError,ValueError):self.ui_prefs={}
@@ -236,7 +255,7 @@ class PointDrop(Gtk.Window):
         if save:d.set_do_overwrite_confirmation(True);d.set_current_name(default or "cursor")
         p=d.get_filename() if d.run()==Gtk.ResponseType.OK else None;d.destroy();return p
     def navigate(self,n):
-        if n!="reactive":self.stop_reactive_preview()
+        if n!="reactive":self.stop_reactive_preview(update_images=False)
         if n=="reactive":self.update_reactive()
         if n=="library":self.update_library()
         if n=="roles":self.update_roles()
@@ -246,6 +265,7 @@ class PointDrop(Gtk.Window):
             if name==n:context.add_class("pd-current")
             else:context.remove_class("pd-current")
     def on_destroy(self,*_):
+        self.cancel_preview()
         if self.reactive_timer is not None:GLib.source_remove(self.reactive_timer);self.reactive_timer=None
         try:
             self.ui_prefs["editor_split"]=self.editor_split.get_position()
@@ -361,6 +381,7 @@ class PointDrop(Gtk.Window):
             self.edit_title.set_text("Create a new cursor")
             self.save_button.set_label("Save cursor");self.copy_button.set_sensitive(False)
     def new_cursor(self):
+        self.cancel_preview()
         self.history.clear();self.source=None;self.editor.reset()
         self.set_edit_target(None);self.name.set_text("");self.mode.set_active(0);self.hotspot=(0,0)
         self.preview.clear();self.status.set_text("Choose or drop a local image to begin.")
@@ -386,14 +407,32 @@ class PointDrop(Gtk.Window):
         if not p:return self.message("No image found on clipboard.")
         ok,raw=p.save_to_bufferv("png",[],[])
         if ok:self.attempt(lambda:self.load_new(load_image(io.BytesIO(raw)),"Clipboard image"))
+    def cancel_preview(self):
+        if self.preview_timer is not None:
+            GLib.source_remove(self.preview_timer);self.preview_timer=None
+    def _preview_tick(self):
+        self.preview_timer=None
+        self.refresh_preview(False)
+        return False
+    def queue_preview(self):
+        # Every stroke still modifies the source immediately; only the small
+        # secondary preview is limited to 25 updates/sec during a drag.
+        if self.preview_timer is None:self.preview_timer=GLib.timeout_add(40,self._preview_tick)
+    def flush_preview(self):
+        if self.preview_timer is not None:
+            self.cancel_preview();self.refresh_preview(False)
     def refresh(self,auto=True):
+        self.cancel_preview()
+        self.refresh_preview(auto)
+        self.editor.invalidate()
+    def refresh_preview(self,auto=True):
         if self.source is None:return
         image=canvas_image(self.source,self.target_size(),self.detail.get_active())
         if auto:self.hotspot=suggest_hotspot(image)
         preview=image.copy();preview.thumbnail((96,96),Image.Resampling.LANCZOS)
         self.preview_title.set_text("Actual-size preview" if image.width<=96 else "Scaled preview (96 px)")
         self.preview.set_from_pixbuf(pixbuf(preview))
-        self.editor.invalidate();warning=" • Large cursors may be limited by display hardware." if image.width>96 else ""
+        warning=" • Large cursors may be limited by display hardware." if image.width>96 else ""
         self.status.set_text(f"{image.width} × {image.height} px · click point {self.hotspot[0]}, {self.hotspot[1]}"+warning)
     def rotate(self):
         if self.source is not None:self.replace_source(self.source.rotate(-90,expand=True))
@@ -401,7 +440,7 @@ class PointDrop(Gtk.Window):
         if self.source is not None:self.replace_source(ImageEnhance.Sharpness(ImageEnhance.Contrast(self.source).enhance(1.12)).enhance(1.4))
     def erase(self,p,radius,previous=None):
         if self.source is None:return
-        erase_stroke(self.source,p,radius,previous);self.refresh(False)
+        erase_stroke(self.source,p,radius,previous);self.editor.invalidate();self.queue_preview()
     def cursor(self):
         if self.source is None:raise ValueError("Import an image first.")
         im=canvas_image(self.source,self.target_size(),self.detail.get_active())
@@ -443,7 +482,12 @@ class PointDrop(Gtk.Window):
         for row in self.listbox.get_children():self.listbox.remove(row)
         for key,meta in self.lib.data["items"].items():
             if self.favorites.get_active() and not meta["favorite"]:continue
-            im=self.lib.image(key);im.thumbnail((48,48));preview=Gtk.Image.new_from_pixbuf(pixbuf(im));row=style(Gtk.Box(spacing=6),"pd-card");row.set_border_width(4);row.pack_start(preview,False,False,4)
+            def load_thumbnail():
+                im=self.lib.image(key);im.thumbnail((48,48));return pixbuf(im)
+            # Revision plus file timestamp invalidates a thumbnail after editing.
+            stamp=(self.lib.images/(key+".png")).stat().st_mtime_ns
+            icon=self.thumbnails.get((key,meta.get("revision",1),stamp),load_thumbnail)
+            preview=Gtk.Image.new_from_pixbuf(icon);row=style(Gtk.Box(spacing=6),"pd-card");row.set_border_width(4);row.pack_start(preview,False,False,4)
             name_label=label(meta["name"]);name_label.set_ellipsize(Pango.EllipsizeMode.END);name_label.set_tooltip_text(meta["name"])
             info=vbox(name_label,muted(f"{meta['size']} px · rev {meta.get('revision',1)}"));info.set_spacing(3)
             row.pack_start(info,True,True,0)
@@ -661,9 +705,10 @@ class PointDrop(Gtk.Window):
             if answer==Gtk.ResponseType.YES:self.attempt(lambda:(self.reactive_project.clear(),self.update_frames()))
     def reactive_speed(self,scale):
         self.reactive_project.set_speed(scale.get_value());self.stop_reactive_preview()
-    def stop_reactive_preview(self):
+    def stop_reactive_preview(self,update_images=True):
         if self.reactive_timer is not None:GLib.source_remove(self.reactive_timer);self.reactive_timer=None
         self.reactive_preview_frames=[]
+        if not update_images:return
         key=self.reactive_project.data.get("idle")
         if key in self.lib.data["items"]:
             image=self.lib.image(key);self.reactive_image.set_from_pixbuf(pixbuf(image))

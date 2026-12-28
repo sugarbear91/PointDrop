@@ -26,7 +26,9 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 - 0.5: Distinct .pdrop/.pdropset/.pdropanime portable file types, shared pair retained, no automatic reactive activation or new triggers. Dependency-aware amd64 .deb package plus existing ZIP; user-verification pending.
 - 0.5.1: Mint-inspired native GTK appearance, dedicated app-local styling; no engine or package-format changes. Full visual verification pending.
 - 0.5.2: Basic security hardening: validate and stage imports, strip embedded metadata, private data directory, compiler safeguards, inspect payloads for personal data. Track oversized cursor flicker as an X11 compatibility issue.
-- 0.5.x: Verify Debian installation, upgrades/uninstall, resource use and portability. Avoid new categories or independent pairs unless clearly justified. A public release URL and self-contained offline installation for fresh machines still require distribution work.
+- 0.6.0: Coalesced preview refreshes, tiled checkerboard, bounded thumbnails, faster byte-identical Xcursor encoding, batched GIF import, and save-failure rollback. Target-device performance test pending.
+- 0.7: Verify Debian installation, upgrades/uninstall, resource use and portability. Avoid new categories or independent pairs unless clearly justified. A public release URL and self-contained offline installation for fresh machines still require distribution work.
+- 0.9: Public beta (after clean-machine testing and dependency review).
 - 1.0: Tested Linux stable release and distribution packages.
 - 2.0: Windows adapter and cursor formats; preserve portable collection.
 - 3.0: Investigate macOS cursor modification restrictions, then implement supported features.

@@ -76,7 +76,7 @@ def load_image(source):
 
 def canvas_image(im, size, sharpen=False):
     """Render from the master exactly once, preserving aspect ratio and alpha."""
-    im=im.convert("RGBA")
+    if im.mode!="RGBA":im=im.convert("RGBA")
     scale=size/max(im.size)
     dims=(max(1,round(im.width*scale)),max(1,round(im.height*scale)))
     if dims!=im.size:
@@ -128,9 +128,13 @@ def encode_xcursor(frames):
         if not (1<=w<=256 and 1<=h<=256 and 0<=x<w and 0<=y<h): raise ValueError("Invalid cursor dimensions or hotspot.")
         typ=0xfffd0002; nominal=max(w,h)
         header=struct.pack("<9I",36,typ,nominal,1,w,h,x,y,int(delay))
-        pixels=bytearray()
-        for r,g,b,a in im.getdata():
-            pixels.extend(((b*a+127)//255,(g*a+127)//255,(r*a+127)//255,a))
+        # Pillow's compiled premultiplication uses the same rounded alpha
+        # conversion, avoiding a Python loop over every pixel.
+        try:pixels=im.convert("RGBa").tobytes("raw","BGRa")
+        except ValueError: # compatibility fallback for older Pillow builds
+            pixels=bytearray()
+            for r,g,b,a in im.getdata():
+                pixels.extend(((b*a+127)//255,(g*a+127)//255,(r*a+127)//255,a))
         chunk=header+pixels
         toc.append(struct.pack("<3I",typ,nominal,pos)); chunks.append(chunk); pos+=len(chunk)
     return struct.pack("<4I",0x72756358,16,0x10000,len(frames))+b"".join(toc)+b"".join(chunks)
@@ -206,10 +210,18 @@ class Library:
             suffix=f" ({num})";candidate=base[:100-len(suffix)]+suffix;num+=1
         return candidate
     def add(self,name,im,hotspot,master=None,detail=True):
-        key=uuid.uuid4().hex; clean_rgba(im).save(self.images/(key+".png"))
-        if master is not None:clean_rgba(master).save(self.masters/(key+".png"))
-        self.data["items"][key]={"name":self.unique_name(name),"size":im.width,"hotspot":list(hotspot),"favorite":False,"revision":1,"updated":utc_now(),"detail":bool(detail)}
-        self.save(); return key
+        key=uuid.uuid4().hex
+        image_path=self.images/(key+".png");master_path=self.masters/(key+".png")
+        meta={"name":self.unique_name(name),"size":im.width,"hotspot":list(hotspot),"favorite":False,"revision":1,"updated":utc_now(),"detail":bool(detail)}
+        try:
+            clean_rgba(im).save(image_path)
+            if master is not None:clean_rgba(master).save(master_path)
+            self.data["items"][key]=meta;self.save()
+        except Exception:
+            self.data["items"].pop(key,None)
+            image_path.unlink(missing_ok=True);master_path.unlink(missing_ok=True)
+            raise
+        return key
     def update(self,key,name,im,hotspot,master,detail=True):
         """Replace an existing cursor in place; keep its identifiers and roles."""
         meta=self.data["items"][key]
@@ -237,14 +249,25 @@ class Library:
         path=self.masters/(key+".png")
         return load_image(path) if path.exists() else self.image(key)
     def delete(self,key):
-        self.data["roles"]={r:k for r,k in self.data["roles"].items() if k!=key}
-        self.data["items"].pop(key); (self.images/(key+".png")).unlink(missing_ok=True); (self.masters/(key+".png")).unlink(missing_ok=True); self.save()
+        # Commit the manifest before discarding the only image copies.
+        old_items=self.data["items"].copy();old_roles=self.data["roles"]
+        self.data["items"].pop(key)
+        self.data["roles"]={r:k for r,k in old_roles.items() if k!=key}
+        try:self.save()
+        except Exception:
+            self.data["items"]=old_items;self.data["roles"]=old_roles;raise
+        for path in (self.images/(key+".png"),self.masters/(key+".png")):
+            try:path.unlink(missing_ok=True)
+            except OSError:pass # orphan is safer than a broken library record
     def assign(self,role,key):
         if role not in ROLES: raise ValueError("Unknown cursor role")
+        if key is not None and key not in self.data["items"]:raise ValueError("Unknown cursor")
+        if self.data["roles"].get(role)==key:return
+        old=self.data["roles"].copy()
         if key is None: self.data["roles"].pop(role,None)
-        elif key in self.data["items"]: self.data["roles"][role]=key
-        else: raise ValueError("Unknown cursor")
-        self.save()
+        else:self.data["roles"][role]=key
+        try:self.save()
+        except Exception:self.data["roles"]=old;raise
     def export(self,path,keys=None):
         kind="set" if keys is None else "cursor" if len(keys)==1 else "set"
         keys=list(self.data["items"]) if keys is None else list(keys)

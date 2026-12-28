@@ -1,6 +1,6 @@
-# Point Drop 0.5.2 — Linux Mint XFCE development release
+# Point Drop 0.6.0 — Linux Mint XFCE development release
 
-Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. v0.4.1 corrects restoration bookkeeping, adds best-effort native named-cursor refresh, and safely cleans obsolete generated themes. v0.5.0 adds three portable file types and a Debian package for Linux Mint/Ubuntu-family amd64 X11 XFCE systems. v0.5.1 is a presentation-only Mint-inspired GTK refresh: icon navigation, highlighted current page, restrained green accents, clearer editing workspace, dark/light palettes, and scrollable longer pages. Cursor processing, reactive engine, package formats, storage and dependencies are unchanged. v0.5.2 hardens portable imports, strips image metadata on export, makes library data private, and enables compiler hardening for the helper. No cursor behavior or interface redesign.
+Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. v0.4.1 corrects restoration bookkeeping, adds best-effort native named-cursor refresh, and safely cleans obsolete generated themes. v0.5.0 adds three portable file types and a Debian package for Linux Mint/Ubuntu-family amd64 X11 XFCE systems. v0.5.1 is a presentation-only Mint-inspired GTK refresh: icon navigation, highlighted current page, restrained green accents, clearer editing workspace, dark/light palettes, and scrollable longer pages. Cursor processing, reactive engine, package formats, storage and dependencies are unchanged. v0.5.2 hardens portable imports, strips image metadata on export, makes library data private, and enables compiler hardening for the helper. No cursor behavior or interface redesign. v0.6.0 improves editing/rendering efficiency and save-failure handling without changing portable formats, the native reactive helper or dependencies.
 
 ## Install / update
 
@@ -10,7 +10,7 @@ Stop reactive and close the previous Point Drop window. Download the amd64 .deb 
 
 ```sh
 cd ~/Downloads
-sudo apt install ./PointDrop-Linux-v0.5.2-amd64.deb && pointdrop
+sudo apt install ./PointDrop-Linux-v0.6.0-amd64.deb && pointdrop
 ```
 
 APT resolves missing dependencies from the configured Linux repositories; installation may require internet and administrator approval. The actual app runs as a normal user and requires no network after installation. On first launch the command migrates the old ZIP-generated launcher (retaining a backup) to avoid shadowing the new system package. It does not delete your collection or previous app files. The Debian package installs application files under /usr/lib/pointdrop; user data remains under the same XDG data location. This is not a self-contained offline installer for a fresh machine, and the package has been inspected/extracted/tested in development but not installed on the user's actual Mint laptop yet.
@@ -20,7 +20,7 @@ To uninstall the system package, restore original cursors first (using the app o
 ### ZIP / existing installation workflow
 
 1. Close Point Drop. If an earlier v0.3 engine is running, stop it first.
-2. Extract the ZIP, open the new PointDrop-0.5.2 folder in a terminal.
+2. Extract the ZIP, open the new PointDrop-0.6.0 folder in a terminal.
 3. Run:
 
 ```sh
@@ -100,8 +100,16 @@ The current reactive sequence is saved locally. Use **Export package** in Reacti
 - Native helper built with stack protection, fortified library calls, PIE and full RELRO. Code inspection found no network client, telemetry, dynamic execution of package content, or automatic engine startup. This is not a full security audit; malicious image parser inputs, X11's shared session model, resource exhaustion, concurrent instances and dependency vulnerabilities remain possible. Keep distribution packages and system libraries updated. Do not run Point Drop as root.
 - A public release still needs clean-machine testing, dependency advisory checks, and signed releases from a trusted distribution location.
 
+## Performance and stability (v0.6.0)
+
+- Full-resolution eraser strokes are unchanged. Only the small cursor preview is coalesced to at most 25 updates per second during a drag, with the final preview refreshed on release.
+- The editor draws the checkerboard using one repeated tile. Library thumbnails are cached up to 128 entries (about 1.13 MiB of raw 48px RGBA pixels, plus overhead); revisions and file timestamps invalidate changed entries. Full-resolution masters are not retained in the thumbnail cache.
+- Native Xcursor encoding uses Pillow's compiled premultiplied-alpha conversion with a compatibility fallback to the original Python loop. An exhaustive 256 × 256 test covering every channel/alpha pair verified identical bytes. A synthetic development-machine benchmark of 30 256px cursor conversions took about 0.99 seconds using the old pixel loop versus 0.014 seconds for the new full encoding path. This measures encoding only, not desktop cursor movement or whole-app speed. Target-machine latency, RAM and CPU savings are not yet measured.
+- GIF imports commit all frames in one manifest write, reject sequences exceeding the existing 32-frame cap, and roll back on ordinary write failure. No-op reactive settings and cursor assignments avoid disk writes. Cursor creation/deletion, frame removal/reordering/clear and role assignments now better preserve the old state on normal save failures; this does not guarantee recovery from power loss or concurrent app instances.
+- The 256px window-border flicker remains a known, unverified X11 compatibility issue. Normal cursor sizes, existing UI, storage formats, and helper behavior have not been intentionally changed.
+
 ## Tests and source
-53 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, portable animation round-trip/rollback and legacy file compatibility, GTK stylesheet parsing and both empty editor palettes, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
+66 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, portable animation round-trip/rollback and legacy file compatibility, GTK stylesheet parsing and both empty editor palettes, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v

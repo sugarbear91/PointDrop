@@ -42,52 +42,72 @@ class ReactiveProject:
             lib.save()
         except Exception:lib.data["roles"]=old;raise
         return set(self.selected_roles())
-    def set_idle(self,key):
-        self.data["idle"]=key;self.save()
-    def set_speed(self,speed):
-        self.data["speed"]=max(25,min(200,int(speed)));self.save()
+    def _set_value(self,key,value):
+        if self.data.get(key)==value:return
+        old=self.data.get(key);self.data[key]=value
+        try:self.save()
+        except Exception:self.data[key]=old;raise
+    def set_idle(self,key):self._set_value("idle",key)
+    def set_speed(self,speed):self._set_value("speed",max(25,min(200,int(speed))))
+    def _append_frames(self,images):
+        """Write all frames, then commit one manifest; roll back on failure."""
+        if len(images)+len(self.data["frames"])>MAX_FRAMES:
+            raise ValueError(f"Up to {MAX_FRAMES} reactive frames are supported.")
+        old=self.data["frames"];new=[];paths=[]
+        try:
+            for image,name,delay in images:
+                ident=uuid.uuid4().hex;path=self.assets/(ident+".png");paths.append(path)
+                canvas_image(image,MAX_SIZE).save(path)
+                new.append({"id":ident,"name":str(name)[:100],"delay":max(25,min(2000,int(delay or DEFAULT_DELAY)))})
+            self.data["frames"]=old+new
+            self.save()
+        except Exception:
+            self.data["frames"]=old
+            for path in paths:path.unlink(missing_ok=True)
+            raise
+        return new
     def add_image(self,image,name,delay=DEFAULT_DELAY):
-        if len(self.data["frames"])>=MAX_FRAMES:raise ValueError(f"Up to {MAX_FRAMES} reactive frames are supported.")
-        ident=uuid.uuid4().hex;canvas_image(image,MAX_SIZE).save(self.assets/(ident+".png"))
-        frame={"id":ident,"name":str(name)[:100],"delay":max(25,min(2000,int(delay or DEFAULT_DELAY)))}
-        self.data["frames"].append(frame)
-        self.save();return frame
+        return self._append_frames([(image,name,delay)])[0]
     def set_pressed(self,image,name):
         """Replace the held sequence with one image, preserving old data on save failure."""
         ident=uuid.uuid4().hex;path=self.assets/(ident+".png")
-        canvas_image(image,MAX_SIZE).save(path)
-        old=self.data["frames"]
-        self.data["frames"]=[{"id":ident,"name":str(name)[:100],"delay":DEFAULT_DELAY}]
-        try:self.save()
+        frame={"id":ident,"name":str(name)[:100],"delay":DEFAULT_DELAY}
+        try:
+            canvas_image(image,MAX_SIZE).save(path)
+            self._replace_frames([frame])
         except Exception:
-            self.data["frames"]=old;path.unlink(missing_ok=True);raise
-        for frame in old:
-            (self.assets/(frame["id"]+".png")).unlink(missing_ok=True)
-        return self.data["frames"][0]
+            path.unlink(missing_ok=True);raise
+        return frame
     def add_gif(self,source):
-        """Decode composed GIF frames one by one and retain a bounded 96px master."""
+        """Decode at most the allowed frames, without scanning a huge GIF."""
+        remaining=MAX_FRAMES-len(self.data["frames"])
+        frames=[]
         with Image.open(source) as im:
-            if im.width*im.height>MAX_IMAGE_PIXELS:raise ValueError("GIF exceeds image size limit.")
-            count=getattr(im,"n_frames",1)
-            if count+len(self.data["frames"])>MAX_FRAMES:
-                raise ValueError(f"GIF would exceed the {MAX_FRAMES}-frame limit. Remove frames or use a shorter GIF.")
-            frames=[]
-            for i in range(count):
-                im.seek(i)
-                frames.append((canvas_image(im.convert("RGBA"),MAX_SIZE),f"{Path(source).stem} {i+1}",im.info.get("duration",DEFAULT_DELAY)))
-        for image,name,delay in frames:self.add_image(image,name,delay)
-        return count
+            for i in range(remaining+1):
+                try:im.seek(i)
+                except EOFError:break
+                if i==remaining:raise ValueError(f"GIF would exceed the {MAX_FRAMES}-frame limit. Remove frames or use a shorter GIF.")
+                if im.width*im.height>MAX_IMAGE_PIXELS:raise ValueError("GIF exceeds image size limit.")
+                frames.append((canvas_image(im,MAX_SIZE),f"{Path(source).stem} {i+1}",im.info.get("duration",DEFAULT_DELAY)))
+        self._append_frames(frames)
+        return len(frames)
+    def _replace_frames(self,frames):
+        old=self.data["frames"];self.data["frames"]=frames
+        try:self.save()
+        except Exception:self.data["frames"]=old;raise
+        kept={f["id"] for f in frames}
+        for frame in old:
+            if frame["id"] not in kept:
+                try:(self.assets/(frame["id"]+".png")).unlink(missing_ok=True)
+                except OSError:pass
     def remove(self,index):
-        frame=self.data["frames"].pop(index)
-        (self.assets/(frame["id"]+".png")).unlink(missing_ok=True);self.save()
+        frames=self.data["frames"].copy();frames.pop(index);self._replace_frames(frames)
     def move(self,index,delta):
         n=index+delta
         if not 0<=n<len(self.data["frames"]):return index
-        self.data["frames"][index],self.data["frames"][n]=self.data["frames"][n],self.data["frames"][index]
-        self.save();return n
-    def clear(self):
-        for frame in self.data["frames"]:(self.assets/(frame["id"]+".png")).unlink(missing_ok=True)
-        self.data["frames"]=[];self.save()
+        frames=self.data["frames"].copy();frames[index],frames[n]=frames[n],frames[index]
+        self._replace_frames(frames);return n
+    def clear(self):self._replace_frames([])
     def frame_image(self,index):
         key=self.data["frames"][index]["id"]
         if len(key)!=32 or any(c not in "0123456789abcdef" for c in key):raise ValueError("Invalid frame identifier.")
