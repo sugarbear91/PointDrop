@@ -4,9 +4,10 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from .profile import ProfileLock
 
 MODULES=("__init__.py","app.py","appearance.py","cli.py","core.py","portable.py",
-         "reactive.py","recover.py","user_install.py","viewport.py")
+         "reactive.py","recover.py","user_install.py","viewport.py","profile.py")
 ICONS=("pointdrop.png","application-x-pointdrop.png")
 TYPES=("pointdrop","pointdropset","pointdropanime")
 
@@ -26,6 +27,10 @@ def uninstall(data=None,source=None):
     source=Path(source or Path(__file__).parent.parent).resolve()
     if root.is_symlink() or source!=root or not (root/"pointdrop"/"__init__.py").is_file() or (root/"pointdrop").is_symlink():
         raise ValueError("This is not the installed ZIP version. For the Debian package, restore original cursors then use sudo apt remove pointdrop.")
+    with ProfileLock(data/"pointdrop"):
+        _uninstall_locked(data,root)
+
+def _uninstall_locked(data,root):
     library=data/"pointdrop"
     db=library/"library.json"
     if db.exists():

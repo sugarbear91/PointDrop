@@ -33,3 +33,5 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 - 2.0: Windows adapter and cursor formats; preserve portable collection.
 - 3.0: Investigate macOS cursor modification restrictions, then implement supported features.
 - Later: optional cross-device syncing, independent of the local application.
+
+- 0.8.0: Single-writer profile lock, non-destructive validation of saved metadata, missing-image handling and bounded XFCE calls. No new dependencies or portable format changes. Clean Mint desktop testing remains a release gate.

@@ -37,7 +37,7 @@ print("Fresh profile empty; seeded synthetic data.")
 PY
   )
 }
-profile_hashes(){ find "$XDG_DATA_HOME/pointdrop" -type f -print0 | sort -z | xargs -0 sha256sum; }
+profile_hashes(){ find "$XDG_DATA_HOME/pointdrop" -type f ! -path "$XDG_DATA_HOME/pointdrop/editor.lock" -print0 | sort -z | xargs -0 sha256sum; }
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 # Actual isolated dpkg lifecycle.
 install_deb "$old";version_check

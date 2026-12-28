@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from PIL import Image, ImageOps, ImageEnhance, ImageChops, ImageDraw, ImageFilter
 from collections import deque
+from .profile import DATA, ensure_private_profile
 
 ROLES = {
  "Normal": ("left_ptr","default","arrow","top_left_arrow"),
@@ -68,8 +69,6 @@ def package_png(z,name,maximum,exact=None):
 
 def png_bytes(im):
     buf=io.BytesIO();clean_rgba(im).save(buf,format="PNG");return buf.getvalue()
-
-DATA = Path(os.environ.get("XDG_DATA_HOME",Path.home()/".local/share"))/"pointdrop"
 
 def load_image(source):
     with Image.open(source) as im:
@@ -193,16 +192,26 @@ def utc_now():return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 class Library:
     def __init__(self, path=DATA):
-        self.path=Path(path); self.path.mkdir(parents=True,exist_ok=True,mode=0o700)
-        # Existing installations may have used the default umask; protect the
-        # whole app-specific directory without touching any parent directory.
-        if self.path.is_symlink() or self.path.stat().st_uid!=os.getuid():
-            raise ValueError("Point Drop data folder must be a local directory owned by you.")
-        self.path.chmod(0o700)
+        self.path=ensure_private_profile(path)
         self.images=self.path/"images"; self.images.mkdir(exist_ok=True)
         self.masters=self.path/"masters"; self.masters.mkdir(exist_ok=True)
         self.db=self.path/"library.json"
-        self.data=json.loads(self.db.read_text()) if self.db.exists() else {"items":{},"roles":{},"original":None,"active":None,"enabled":[]}
+        default={"items":{},"roles":{},"original":None,"active":None,"enabled":[]}
+        try:self.data=json.loads(self.db.read_text()) if self.db.exists() else default
+        except (ValueError,UnicodeError) as exc:
+            raise ValueError("The saved cursor library could not be read. Its files have not been reset.") from exc
+        if not isinstance(self.data,dict) or not isinstance(self.data.get("items"),dict) or not isinstance(self.data.get("roles"),dict):
+            raise ValueError("The saved cursor library is invalid. Its files have not been reset.")
+        # Validate IDs and essential fields before they are used as filenames.
+        for key,meta in self.data["items"].items():
+            if not re.fullmatch(r"[0-9a-f]{32}",key) or not isinstance(meta,dict):
+                raise ValueError("The saved cursor library contains invalid entries; it has not been reset.")
+            size=meta.get("size");hotspot=meta.get("hotspot")
+            if type(size)!=int or not 1<=size<=256 or not isinstance(meta.get("name"),str) or not isinstance(hotspot,list) or len(hotspot)!=2 or not all(type(v)==int and 0<=v<size for v in hotspot):
+                raise ValueError("The saved cursor library contains invalid cursor metadata; it has not been reset.")
+            meta.setdefault("favorite",False)
+        if any(not isinstance(key,str) for key in self.data["roles"].values()):
+            raise ValueError("The saved cursor library contains invalid role assignments; it has not been reset.")
     def save(self): atomic_json(self.db,self.data)
     def unique_name(self,name,exclude=None):
         base=(name.strip() or "Untitled")[:100]
@@ -353,10 +362,10 @@ class Library:
             return len(mapping)
 
 def xfce_get():
-    return subprocess.check_output(["xfconf-query","-c","xsettings","-p","/Gtk/CursorThemeName"],text=True,stderr=subprocess.STDOUT).strip()
+    return subprocess.check_output(["xfconf-query","-c","xsettings","-p","/Gtk/CursorThemeName"],text=True,stderr=subprocess.STDOUT,timeout=5).strip()
 
 def xfce_set(name):
-    subprocess.run(["xfconf-query","-c","xsettings","-p","/Gtk/CursorThemeName","-s",name],check=True,capture_output=True,text=True)
+    subprocess.run(["xfconf-query","-c","xsettings","-p","/Gtk/CursorThemeName","-s",name],check=True,capture_output=True,text=True,timeout=5)
 
 def build_theme(lib,base,root=None,role_map=None):
     root=Path(root or Path.home()/".icons")

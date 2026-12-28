@@ -92,7 +92,6 @@ def main(argv=None):
     if not Gtk.init_check()[0]:
         print("Cannot open a graphical display. Run Point Drop from your desktop, or use --doctor.",file=sys.stderr)
         return 1
-    gui_main(args.package)
-    return 0
+    return gui_main(args.package)
 
 if __name__=="__main__":sys.exit(main())

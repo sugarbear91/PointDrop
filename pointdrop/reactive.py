@@ -15,8 +15,22 @@ class ReactiveProject:
         self.path.mkdir(parents=True,exist_ok=True,mode=0o700)
         self.assets=self.path/"frames";self.assets.mkdir(exist_ok=True)
         self.manifest=self.path/"project.json"
-        self.data=json.loads(self.manifest.read_text()) if self.manifest.exists() else {"idle":None,"frames":[],"speed":100}
+        try:self.data=json.loads(self.manifest.read_text()) if self.manifest.exists() else {"idle":None,"frames":[],"speed":100}
+        except (ValueError,UnicodeError) as exc:
+            raise ValueError("The saved reactive configuration could not be read; it has not been reset.") from exc
+        if not isinstance(self.data,dict) or not isinstance(self.data.get("frames"),list) or len(self.data["frames"])>MAX_FRAMES:
+            raise ValueError("The saved reactive configuration is invalid; it has not been reset.")
         self.data.setdefault("roles",["Normal"])
+        speed=self.data.get("speed")
+        roles=self.data["roles"]
+        idle=self.data.get("idle")
+        if type(speed)!=int or not 25<=speed<=200 or not isinstance(roles,list) or len(roles)>MAX_ROLES or any(not isinstance(r,str) or r not in ROLES for r in roles) or (idle is not None and not isinstance(idle,str)):
+            raise ValueError("The saved reactive settings are invalid; they have not been reset.")
+        for frame in self.data["frames"]:
+            if not isinstance(frame,dict):raise ValueError("Invalid reactive frame metadata.")
+            ident=frame.get("id");delay=frame.get("delay")
+            if not isinstance(ident,str) or len(ident)!=32 or any(c not in "0123456789abcdef" for c in ident) or not isinstance(frame.get("name"),str) or type(delay)!=int or not 25<=delay<=2000:
+                raise ValueError("The saved reactive frame is invalid; it has not been reset.")
     def save(self):atomic_json(self.manifest,self.data)
     def selected_roles(self):
         return tuple(self.data.get("roles",["Normal"]))

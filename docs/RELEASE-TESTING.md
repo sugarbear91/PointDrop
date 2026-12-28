@@ -7,7 +7,7 @@ Target: Linux Mint XFCE, X11, amd64; other platforms are separate projects.
 - Run all Python unit tests, including malformed imports, transaction failures, native-library decoding, simulated X11 state changes, and distribution diagnostics.
 - Build the C helper with stack protection, PIE and full RELRO. Inspect ELF symbol requirements and verify the helper self-test.
 - Build the Debian package and ZIP from tracked source plus the compiled helper. Check payload file lists for unexpected content, validate the desktop entry, and verify archive integrity.
-- Use an isolated temporary dpkg root and user namespace, if available, to install v0.6, upgrade to v0.7, verify files and remove v0.7. In that empty package database only, dependency requirements may be bypassed to test the package file lifecycle. Never bypass dependencies on a user's real machine. This is not an APT dependency-resolution test or a complete operating-system installation.
+- Use an isolated temporary dpkg root and user namespace, if available, to install the prior release, upgrade to the new release, verify files and remove it. In that empty package database only, dependency requirements may be bypassed to test the package file lifecycle. Never bypass dependencies on a user's real machine. This is not an APT dependency-resolution test or a complete operating-system installation.
 - Exercise the ZIP install/upgrade/uninstall path with a disposable HOME and XDG directories. Confirm first install contains no personal collection and a synthetic collection survives upgrade/removal.
 - Generate SHA-256 checksums for the release artifacts. Checksums are not signatures.
 
@@ -19,7 +19,7 @@ Target: Linux Mint XFCE, X11, amd64; other platforms are separate projects.
 4. Verify the three portable file types and Open With behavior.
 5. Upgrade an existing older Point Drop installation. Check saved items, revisions, roles, and reactive frame data.
 6. Stop reactive, restore the original cursor, close the app, remove the Debian package, and reinstall. The personal library should survive.
-7. Test a new normal-sized cursor, reactive held cursor, and oversized cursor; document any border flicker.
+7. Launch twice; verify the second instance is rejected, then close and reopen. Check that the restore command refuses to run while the editor is open. Test a new normal-sized cursor, reactive held cursor, and oversized cursor; document any border flicker.
 8. Check the target system's installed library security updates using its package manager/security advisories. This development environment lacks a normal system package database; the diagnostic cannot certify dependency vulnerability status.
 9. Publish only after selecting a trusted public hosting location, release identity/signing strategy, and supported Mint release(s).
 

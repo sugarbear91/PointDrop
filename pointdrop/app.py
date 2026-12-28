@@ -15,6 +15,7 @@ from .reactive import ReactiveProject, ReactiveController, MAX_FRAMES, MAX_SIZE,
 from .portable import PACKAGE_SUFFIXES, export_animation, import_animation, with_suffix
 from .appearance import style, install_appearance, set_dark, navigation_button
 from . import __version__
+from .profile import ProfileLock
 
 def button(text,callback,primary=False):
     b=style(Gtk.Button(label=text),"pd-action")
@@ -210,7 +211,6 @@ class Editor(Gtk.DrawingArea):
 class PointDrop(Gtk.Window):
     def __init__(self):
         super().__init__(title="Point Drop"); self.set_default_size(980,680); self.set_size_request(760,600)
-        self.connect("destroy",self.on_destroy)
         self.lib=Library();self.reactive_project=ReactiveProject(self.lib.path);self.reactive_ctl=ReactiveController(self.reactive_project);self.reactive_timer=None;self.reactive_preview_frames=[];self.reactive_preview_index=0;self.source=None;self.history=EditHistory();self.edit_key=None;self.hotspot=(0,0);self.last_size=48;self.quick_window=None;self.dark=True
         self.preview_timer=None;self.thumbnails=ThumbnailCache()
         self.ui_path=self.lib.path/"ui.json"
@@ -244,6 +244,7 @@ class PointDrop(Gtk.Window):
             else:self.stack.add_named(page,n)
             setattr(self,n+"_page",page)
         self.build_create();self.build_library();self.build_roles();self.build_reactive();self.build_settings();self.navigate("create")
+        self.connect("destroy",self.on_destroy)
     def message(self,msg,error=False):
         d=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.ERROR if error else Gtk.MessageType.INFO,buttons=Gtk.ButtonsType.OK,text=str(msg));d.run();d.destroy()
     def attempt(self,fn):
@@ -485,11 +486,17 @@ class PointDrop(Gtk.Window):
             def load_thumbnail():
                 im=self.lib.image(key);im.thumbnail((48,48));return pixbuf(im)
             # Revision plus file timestamp invalidates a thumbnail after editing.
-            stamp=(self.lib.images/(key+".png")).stat().st_mtime_ns
-            icon=self.thumbnails.get((key,meta.get("revision",1),stamp),load_thumbnail)
-            preview=Gtk.Image.new_from_pixbuf(icon);row=style(Gtk.Box(spacing=6),"pd-card");row.set_border_width(4);row.pack_start(preview,False,False,4)
+            unavailable=False
+            try:
+                stamp=(self.lib.images/(key+".png")).stat().st_mtime_ns
+                icon=self.thumbnails.get((key,meta.get("revision",1),stamp),load_thumbnail)
+                preview=Gtk.Image.new_from_pixbuf(icon)
+            except (OSError,ValueError,Image.DecompressionBombError):
+                unavailable=True
+                preview=Gtk.Image.new_from_icon_name("image-missing-symbolic",Gtk.IconSize.DIALOG)
+            row=style(Gtk.Box(spacing=6),"pd-card");row.set_border_width(4);row.pack_start(preview,False,False,4)
             name_label=label(meta["name"]);name_label.set_ellipsize(Pango.EllipsizeMode.END);name_label.set_tooltip_text(meta["name"])
-            info=vbox(name_label,muted(f"{meta['size']} px · rev {meta.get('revision',1)}"));info.set_spacing(3)
+            info=vbox(name_label,muted("Image unavailable" if unavailable else f"{meta['size']} px · rev {meta.get('revision',1)}"));info.set_spacing(3)
             row.pack_start(info,True,True,0)
             row.pack_start(button("★" if meta["favorite"] else "☆",lambda k=key:self.favorite(k)),False,False,0)
             for title,fn in [("Edit",self.edit),("Rename",self.rename),("Duplicate",self.duplicate),("Export",self.export_one),("Delete",self.delete)]:
@@ -666,8 +673,14 @@ class PointDrop(Gtk.Window):
     def update_frames(self,select=None):
         for row in self.frame_list.get_children():self.frame_list.remove(row)
         for i,frame in enumerate(self.reactive_project.data["frames"]):
-            im=self.reactive_project.frame_image(i);im.thumbnail((40,40))
-            row=hbox(Gtk.Image.new_from_pixbuf(pixbuf(im)),label(f"{i+1}. {frame['name']} · {frame['delay']} ms"))
+            title=f"{i+1}. {frame['name']} · {frame['delay']} ms"
+            try:
+                im=self.reactive_project.frame_image(i);im.thumbnail((40,40))
+                preview=Gtk.Image.new_from_pixbuf(pixbuf(im))
+            except (OSError,ValueError,Image.DecompressionBombError):
+                preview=Gtk.Image.new_from_icon_name("image-missing-symbolic",Gtk.IconSize.DIALOG)
+                title+=" · Image unavailable"
+            row=hbox(preview,label(title))
             row.set_border_width(4);self.frame_list.add(row)
         self.frame_list.show_all()
         if select is not None:
@@ -710,16 +723,18 @@ class PointDrop(Gtk.Window):
         self.reactive_preview_frames=[]
         if not update_images:return
         key=self.reactive_project.data.get("idle")
+        self.reactive_image.clear();self.reactive_idle_image.clear();self.reactive_held_image.clear()
         if key in self.lib.data["items"]:
-            image=self.lib.image(key);self.reactive_image.set_from_pixbuf(pixbuf(image))
-            self.reactive_idle_image.set_from_pixbuf(pixbuf(image))
-        else:
-            self.reactive_image.clear();self.reactive_idle_image.clear()
+            try:
+                image=self.lib.image(key);preview=pixbuf(image)
+                self.reactive_image.set_from_pixbuf(preview);self.reactive_idle_image.set_from_pixbuf(preview)
+            except (OSError,ValueError,Image.DecompressionBombError):pass
         if self.reactive_project.data["frames"]:
-            frame=self.reactive_project.frame_image(0)
-            if key in self.lib.data["items"]:frame=canvas_image(frame,self.lib.data["items"][key]["size"])
-            self.reactive_held_image.set_from_pixbuf(pixbuf(frame))
-        else:self.reactive_held_image.clear()
+            try:
+                frame=self.reactive_project.frame_image(0)
+                if key in self.lib.data["items"]:frame=canvas_image(frame,self.lib.data["items"][key]["size"])
+                self.reactive_held_image.set_from_pixbuf(pixbuf(frame))
+            except (OSError,ValueError,Image.DecompressionBombError):pass
     def reactive_preview_press(self,e):
         if e.button!=1:return False
         def work():
@@ -781,10 +796,20 @@ class PointDrop(Gtk.Window):
         self.dark=bool(dark);set_dark(self,self.dark);self.editor.queue_draw()
 
 def main(path=None):
-    win=PointDrop();win.show_all()
-    if path is not None:
-        def open_package():
-            win.attempt(lambda:win.import_package_path(path));return False
-        GLib.idle_add(open_package)
-    Gtk.main()
-if __name__=="__main__":main(sys.argv[1] if len(sys.argv)>1 else None)
+    try:
+        with ProfileLock():
+            win=PointDrop();win.show_all()
+            if path is not None:
+                def open_package():
+                    win.attempt(lambda:win.import_package_path(path));return False
+                GLib.idle_add(open_package)
+            Gtk.main()
+    except (OSError,ValueError,RuntimeError) as exc:
+        # A visible explanation is important when launched from the desktop menu.
+        msg=str(exc)
+        print(f"Point Drop: {msg}",file=sys.stderr)
+        dialog=Gtk.MessageDialog(modal=True,message_type=Gtk.MessageType.ERROR,buttons=Gtk.ButtonsType.OK,text=msg)
+        dialog.run();dialog.destroy()
+        return 1
+    return 0
+if __name__=="__main__":sys.exit(main(sys.argv[1] if len(sys.argv)>1 else None))
