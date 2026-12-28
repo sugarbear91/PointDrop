@@ -1,11 +1,11 @@
-# Point Drop 0.4.0 — Linux Mint XFCE development release
+# Point Drop 0.4.1 — Linux Mint XFCE development release
 
-Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. The previously validated v0.2.1 remains a separate release.
+Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. v0.4.1 corrects restoration bookkeeping, adds best-effort native named-cursor refresh, and safely cleans obsolete generated themes. The previously validated v0.2.1 remains a separate release.
 
 ## Install / update
 
 1. Close Point Drop. If an earlier v0.3 engine is running, stop it first.
-2. Extract the ZIP, open the new PointDrop-0.4.0 folder in a terminal.
+2. Extract the ZIP, open the new PointDrop-0.4.1 folder in a terminal.
 3. Run:
 
 ```sh
@@ -22,6 +22,20 @@ sh install.sh
 ```
 
 Initial dependency installation may require internet. Point Drop itself is offline. If the helper is not executable or needs to be rebuilt for a compatible architecture with GCC installed, run `sh native/build.sh`, then reinstall.
+
+## Recover the original cursor
+
+Choose **Restore original** in Cursor roles or Settings. The engine is stopped, XFCE is switched to the recovered original theme, and the helper attempts a one-shot refresh of cached named cursors. The restore action keeps role assignments saved but unchecks their activation boxes. If the record is stale or missing, Point Drop attempts recovery from the generated theme's inheritance or saved last-original setting. It does not guess an unknown original.
+
+If the interface cannot be used, close Point Drop, open a terminal in this release folder and run:
+
+```sh
+sh restore.sh
+```
+
+If Point Drop cannot identify your original theme, choose a normal theme using XFCE Mouse and Touchpad and run the recovery again. Unnamed/custom cursors in some apps may still need the application or desktop session restarted.
+
+Point Drop now removes obsolete generated theme folders after successfully verifying the current XFCE theme. Settings also has **Clean unused Point Drop themes**. Cleanup only examines inactive folders matching Point Drop's historical generated format in ~/.icons; other manually installed themes, folders with extra files, and the saved cursor library are not removed.
 
 ## Precision editing
 
@@ -60,7 +74,7 @@ The current reactive sequence is saved locally, separately from the cursor libra
 - Complete theme management and expanded widgets are not planned; existing simple quick panel remains unchanged.
 
 ## Tests and source
-30 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
+35 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v

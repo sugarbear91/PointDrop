@@ -17,7 +17,7 @@ if [ -f pointdrop/pointdrop-reactive ]; then
   mv -f "$temp_helper" "$root/pointdrop/pointdrop-reactive"
 fi
 for source in pointdrop/*.py; do cp "$source" "$root/pointdrop/"; done
-cp launch.sh "$root/"
+cp launch.sh restore.sh "$root/"
 mkdir -p "$root/pointdrop/icons"
 cp pointdrop/icons/*.png "$root/pointdrop/icons/"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -40,7 +40,7 @@ Type=Application
 Terminal=false
 Categories=Graphics;Utility;
 EOF
-chmod +x "$root/launch.sh"
+chmod +x "$root/launch.sh" "$root/restore.sh"
 if command -v update-desktop-database >/dev/null; then
   update-desktop-database "$data/applications" || true
 fi

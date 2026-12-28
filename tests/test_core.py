@@ -39,11 +39,50 @@ class Tests(unittest.TestCase):
         self.assertIn("Inherits=Adwaita",(p/"index.theme").read_text())
     def test_restore(self):
         self.lib.assign("Normal",self.key)
-        with patch("pointdrop.core.xfce_get",return_value="Adwaita"),patch("pointdrop.core.build_theme",return_value="PointDrop-test"),patch("pointdrop.core.xfce_set") as setter:
+        with patch("pointdrop.core.xfce_get",side_effect=["Adwaita","PointDrop-test"]),patch("pointdrop.core.build_theme",return_value="PointDrop-test"),patch("pointdrop.core.xfce_set") as setter:
             apply(self.lib,{"Normal"});setter.assert_called_with("PointDrop-test")
-        with patch("pointdrop.core.xfce_get",return_value="PointDrop-test"),patch("pointdrop.core.xfce_set") as setter:
+        with patch("pointdrop.core.xfce_get",side_effect=["PointDrop-test","Adwaita"]),patch("pointdrop.core.xfce_set") as setter:
             apply(self.lib,set());setter.assert_called_with("Adwaita")
         self.assertIsNone(self.lib.data["active"])
+    def test_restore_when_active_record_is_stale(self):
+        self.lib.assign("Normal",self.key)
+        self.lib.data.update(active="PointDrop-old",original="Mint-Y",enabled=["Normal"])
+        with patch("pointdrop.core.xfce_get",side_effect=["PointDrop-other","Mint-Y"]),patch("pointdrop.core.xfce_set") as setter:
+            self.assertEqual(apply(self.lib,set()),"Mint-Y")
+            setter.assert_called_once_with("Mint-Y")
+        self.assertEqual(self.lib.data["last_original"],"Mint-Y")
+        self.assertEqual(self.lib.data["enabled"],[])
+        self.assertEqual(self.lib.data["roles"]["Normal"],self.key)
+    def test_recover_original_from_generated_theme(self):
+        root=self.root/"icons";self.lib.assign("Normal",self.key)
+        current=build_theme(self.lib,"DMZ-White",root)
+        self.lib.data.update(active=None,original=None)
+        self.assertEqual(original_theme(self.lib,current,root),"DMZ-White")
+    def test_restore_failure_keeps_recovery_data(self):
+        self.lib.data.update(active="PointDrop-old",original="Mint-Y",enabled=["Normal"])
+        with patch("pointdrop.core.xfce_get",return_value="PointDrop-other"),patch("pointdrop.core.xfce_set"):
+            with self.assertRaises(RuntimeError):apply(self.lib,set())
+        self.assertEqual(self.lib.data["active"],"PointDrop-old")
+        self.assertEqual(self.lib.data["original"],"Mint-Y")
+    def test_generated_theme_cleanup_preserves_active_and_user_files(self):
+        root=self.root/"icons";self.lib.assign("Normal",self.key)
+        active=build_theme(self.lib,"Adwaita",root)
+        stale=build_theme(self.lib,"Adwaita",root)
+        modified=build_theme(self.lib,"Adwaita",root)
+        (root/modified/"personal-note.txt").write_text("keep")
+        personal=root/"My-Custom-Theme";personal.mkdir()
+        unrelated=root/"PointDrop-0123456789ab";unrelated.mkdir()
+        (unrelated/"index.theme").write_text("[Icon Theme]\nName=My theme\nInherits=Adwaita\n")
+        self.assertEqual(cleanup_generated_themes(active,root),1)
+        self.assertFalse((root/stale).exists())
+        self.assertTrue((root/active).exists())
+        self.assertTrue((root/modified).exists())
+        self.assertTrue(personal.exists());self.assertTrue(unrelated.exists())
+        self.assertIn(self.key,self.lib.data["items"])
+        self.assertEqual(cleanup_generated_themes("Adwaita",root),1)
+        self.assertFalse((root/active).exists())
+    def test_unknown_original_never_guesses(self):
+        with self.assertRaises(ValueError):original_theme(self.lib,"PointDrop-unknown",self.root/"icons")
     def test_hotspot_mapping(self):
         self.assertEqual(map_hotspot((511,511),512,24),(23,23))
         self.assertEqual(map_hotspot((0,0),512,24),(0,0))

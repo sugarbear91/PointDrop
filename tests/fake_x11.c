@@ -46,6 +46,15 @@ XID XcursorFilenameLoadCursor(Display *d,const char *path){
     (void)d;if(next>=256)abort();
     slots[next].used=1;slots[next].image=!strcmp(path,"active");return next++;
 }
+void XcursorSetTheme(Display *d,const char *name){
+    (void)d;if(strcmp(name,"Mint-Y"))abort();
+    visible[0]=1;visible[1]=1;strcpy(names[0],"pointdrop-held-left_ptr");strcpy(names[1],"pointdrop-idle-default");
+}
+int XcursorSetDefaultSize(Display *d,int size){(void)d;if(size!=24)abort();return 1;}
+XID XcursorLibraryLoadCursor(Display *d,const char *name){
+    if(strcmp(name,"left_ptr") && strcmp(name,"default"))return 0;
+    return XcursorFilenameLoadCursor(d,"idle");
+}
 int XFreeCursor(Display *d,XID id){(void)d;slots[id].used=0;return 0;}
 void XFixesSetCursorName(Display *d,XID id,const char *name){
     (void)d;snprintf(slots[id].name,sizeof slots[id].name,"%s",name);

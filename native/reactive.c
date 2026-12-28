@@ -38,6 +38,9 @@ extern int XFixesQueryVersion(Display *,int *,int *);
 extern void XFixesSetCursorName(Display *,Cursor,const char *);
 extern void XFixesChangeCursorByName(Display *,Cursor,const char *);
 extern Cursor XcursorFilenameLoadCursor(Display *,const char *);
+extern Cursor XcursorLibraryLoadCursor(Display *,const char *);
+extern void XcursorSetTheme(Display *,const char *);
+extern int XcursorSetDefaultSize(Display *,int);
 #define MAX_ALIASES 32
 #define CURSOR_NOTIFY 1
 #define DISPLAY_CURSOR_NOTIFY_MASK 1UL
@@ -95,6 +98,36 @@ static int repair_index(Display *d,int event_base,Alias *aliases,int n,int state
     }
     return -1;
 }
+/* Restore named resources already held by X11 clients, without starting
+ * another background process or changing the user's XSettings. */
+static int refresh_theme(Display *d,int argc,char **argv){
+    if(argc<6 || (argc-4)%2 || argc>260)return 2;
+    XcursorSetTheme(d,argv[2]);
+    int size=atoi(argv[3]);
+    if(size>=8 && size<=256)XcursorSetDefaultSize(d,size);
+    int replaced=0,skipped=0;
+    for(int i=4;i<argc;i+=2){
+        const char *alias=argv[i],*canonical=argv[i+1];
+        if(strlen(alias)>64 || strlen(canonical)>64)return 2;
+        Cursor fresh=XcursorLibraryLoadCursor(d,alias);
+        if(!fresh && strcmp(alias,canonical))fresh=XcursorLibraryLoadCursor(d,canonical);
+        if(!fresh){++skipped;continue;}
+        char idle[96],held[96];
+        snprintf(idle,sizeof idle,"pointdrop-idle-%s",alias);
+        snprintf(held,sizeof held,"pointdrop-held-%s",alias);
+        XFixesSetCursorName(d,fresh,alias);
+        XFixesChangeCursorByName(d,fresh,alias);
+        XFixesChangeCursorByName(d,fresh,idle);
+        XFixesChangeCursorByName(d,fresh,held);
+        XFreeCursor(d,fresh);++replaced;
+    }
+    XSync(d,0);
+    if(!replaced || skipped){
+        fprintf(stderr,"Refreshed %d cursor names; %d were unavailable in this theme. Reopen affected applications.\n",replaced,skipped);
+        return 3;
+    }
+    return 0;
+}
 int main(int argc,char **argv){
     if(argc==2 && !strcmp(argv[1],"--self-test")){
         return state(0)==0 && state(LEFT_BUTTON_MASK)==1 && state(1u<<10)==0 ? 0:1;
@@ -103,6 +136,7 @@ int main(int argc,char **argv){
     int event_base=0;
     if(!probe(d,&event_base)){fprintf(stderr,"An X11 display with XFixes 2+ is required.\n");if(d)XCloseDisplay(d);return 2;}
     if(argc==2 && !strcmp(argv[1],"--probe")){XCloseDisplay(d);return 0;}
+    if(argc>=2 && !strcmp(argv[1],"--refresh-theme")){int result=refresh_theme(d,argc,argv);XCloseDisplay(d);return result;}
     if(argc<5 || argc-4>MAX_ALIASES || strcmp(argv[1],"--run")){
         fprintf(stderr,"Usage: pointdrop-reactive --run idle.xcur active.xcur alias ...\n");XCloseDisplay(d);return 2;
     }

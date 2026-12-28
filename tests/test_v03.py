@@ -123,6 +123,9 @@ class ReactiveTests(unittest.TestCase):
                               capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn("READY",result.stdout)
+        restore=subprocess.run([str(helper),"--refresh-theme","Mint-Y","24","left_ptr","left_ptr","default","left_ptr"],
+                               capture_output=True,text=True,timeout=5)
+        self.assertEqual(restore.returncode,0,restore.stderr)
     def test_roles_migrate_and_persist(self):
         self.assertEqual(self.project.selected_roles(),("Normal",))
         self.project.set_roles(["Link","Text","Link"])

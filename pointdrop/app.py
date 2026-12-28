@@ -6,7 +6,7 @@ gi.require_version("Gtk","3.0")
 gi.require_version("Gdk","3.0")
 from gi.repository import Gtk,Gdk,GdkPixbuf,GLib
 from PIL import Image,ImageDraw,ImageEnhance
-from .core import Library, ROLES, load_image, canvas_image, suggest_hotspot, apply, encode_xcursor, map_hotspot, trim_transparency, polygon_cutout, EditHistory, erase_stroke, atomic_json
+from .core import Library, ROLES, load_image, canvas_image, suggest_hotspot, apply, encode_xcursor, map_hotspot, trim_transparency, polygon_cutout, EditHistory, erase_stroke, atomic_json, cleanup_generated_themes, refresh_system_cursors, xfce_get
 
 from .viewport import Viewport, image_point, brush_radius
 from .reactive import ReactiveProject, ReactiveController, MAX_FRAMES, MAX_SIZE, MAX_ROLES
@@ -178,7 +178,7 @@ class PointDrop(Gtk.Window):
         self.stack=Gtk.Stack();self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE);self.stack.set_transition_duration(120);outer.pack_start(self.stack,True,True,0)
         for name,title in [("create","Create"),("library","My cursors"),("roles","Cursor roles"),("reactive","Reactive"),("settings","Settings")]:
             side.pack_start(button(title,lambda n=name:self.navigate(n)),False,False,0)
-        side.pack_end(label("Offline · Linux\nv0.4.0"),False,False,0)
+        side.pack_end(label("Offline · Linux\nv0.4.1"),False,False,0)
         for n in ["create","library","roles","reactive","settings"]:
             page=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);page.set_border_width(18);self.stack.add_named(page,n);setattr(self,n+"_page",page)
         self.build_create();self.build_library();self.build_roles();self.build_reactive();self.build_settings();self.navigate("create")
@@ -459,16 +459,31 @@ class PointDrop(Gtk.Window):
         for role in ROLES:
             row=Gtk.Box(spacing=10);check=Gtk.CheckButton(label=role);check.set_size_request(165,-1);combo=Gtk.ComboBoxText();combo.append("","System default")
             for key,meta in self.lib.data["items"].items():combo.append(key,f"{meta['name']} · {meta['size']} px · rev {meta.get('revision',1)}")
-            current=self.lib.data["roles"].get(role,"");combo.set_active_id(current);check.set_active(bool(current) and (not self.lib.data.get("active") or role in self.lib.data.get("enabled",[])));self.checks[role]=check;self.combos[role]=combo
+            current=self.lib.data["roles"].get(role,"");combo.set_active_id(current);check.set_active(bool(current) and bool(self.lib.data.get("active")) and role in self.lib.data.get("enabled",[]));self.checks[role]=check;self.combos[role]=combo
             combo.connect("changed",lambda c,r=role,ch=check:(self.lib.assign(r,c.get_active_id() or None),ch.set_active(bool(c.get_active_id()))))
             row.pack_start(check,False,False,0);row.pack_start(combo,True,True,0);self.roles_box.pack_start(row,False,False,0)
         self.roles_box.show_all()
+    def apply_cursor_theme(self,enabled):
+        target=apply(self.lib,enabled)
+        warning=refresh_system_cursors(target)
+        removed=cleanup_generated_themes(target) if xfce_get()==target else 0
+        message=f"XFCE cursor theme: {target}.\nRemoved {removed} unused Point Drop themes."
+        if warning:message+="\n"+warning
+        else:message+="\nSome applications with custom cursors may still need reopening."
+        return message
     def activate(self):
         def work():
-            enabled={r for r,c in self.checks.items() if c.get_active()};self.reactive_ctl.stop();apply(self.lib,enabled);self.message("Settings updated. Some applications may need reopening.")
+            enabled={r for r,c in self.checks.items() if c.get_active()}
+            self.reactive_ctl.stop();message=self.apply_cursor_theme(enabled)
+            self.update_roles();self.message(message)
         self.attempt(work)
     def restore(self):
-        self.attempt(lambda:(self.reactive_ctl.stop(),apply(self.lib,set()),self.update_roles(),self.message("Original cursor settings restored.")))
+        def work():
+            self.reactive_ctl.stop();message=self.apply_cursor_theme(set())
+            self.update_roles();self.message("Original cursor settings restored.\n"+message)
+        self.attempt(work)
+    def clean_themes(self):
+        self.attempt(lambda:self.message(f"Removed {cleanup_generated_themes(xfce_get())} unused Point Drop themes. Saved cursors were not touched."))
     def build_reactive(self):
         p=self.reactive_page
         p.pack_start(label("Reactive pointer (X11)"),False,False,0)
@@ -618,9 +633,9 @@ class PointDrop(Gtk.Window):
             self.reactive_project.render(self.lib);self.reactive_project.aliases();self.reactive_ctl.probe();self.reactive_ctl.stop()
             roles=self.reactive_project.assign_idle(self.lib)
             enabled=set(self.lib.data.get("enabled",[])) if self.lib.data.get("active") else set()
-            apply(self.lib,enabled|roles)
+            status=self.apply_cursor_theme(enabled|roles)
             self.reactive_ctl.start(self.lib);self.update_frames()
-            self.message("Reactive engine started. Hold the left button to animate; release to return to idle. Some applications may need reopening. Stop reactive before changing desktop themes externally.")
+            self.message("Reactive engine started. Hold the left button to animate; release to return to idle.\n"+status)
         self.attempt(work)
     def reactive_stop(self):
         self.attempt(lambda:(self.reactive_ctl.stop(),self.update_frames()))
@@ -639,9 +654,11 @@ class PointDrop(Gtk.Window):
         p=self.settings_page;p.pack_start(label("Settings"),False,False,0)
         ch=Gtk.CheckButton(label="Dark theme");ch.set_active(True);ch.connect("toggled",lambda c:Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme",c.get_active()));p.pack_start(ch,False,False,0)
         p.pack_start(button("Open quick panel",self.quick_panel),False,False,0)
+        p.pack_start(button("Clean unused Point Drop themes",self.clean_themes),False,False,0)
+        p.pack_start(button("Restore original cursor",self.restore),False,False,0)
         p.pack_start(label("Local collection: "+str(self.lib.path)),False,False,0)
         p.pack_start(label("No network connections or accounts required."),False,False,0)
-        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.4.0"),False,False,0)
+        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.4.1"),False,False,0)
 
 def main():
     win=PointDrop();win.show_all()

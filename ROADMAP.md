@@ -22,6 +22,7 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 - 0.3: Precision editing controls, GIF/frame-based held reactive normal cursor, experimental native lightweight X11 helper. Live GUI/system testing pending.
 - 0.3.1: Fix reactive state restoration, explicit released/held selection and previews; simulated remapping regression tests. Live user verification pending.
 - 0.4: Shared reactive role selection, X11 cursor notification repair, adjustable editor divider, original application and .pdrop icons, dedicated import zone and file association. Live verification pending.
+- 0.4.1: Restore original theme safely, refresh cached named X11 cursors, uncheck deactivated roles, remove obsolete generated theme folders, and provide recovery CLI. Live verification pending.
 - 0.4.x / later: Independent reactive pairs per role, collection categories and package cleanup. Expanded widgets and complete theme management removed by user.
 - 0.5: Portable Linux deployment including dependencies; preserve offline editing tools.
 - 1.0: Tested Linux stable release and distribution packages.

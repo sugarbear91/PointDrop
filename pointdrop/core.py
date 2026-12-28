@@ -1,5 +1,5 @@
 """Portable image processing and Xcursor encoding; no GUI imports."""
-import io, json, os, struct, subprocess, uuid, zipfile, shutil, tempfile
+import io, json, os, struct, subprocess, uuid, zipfile, shutil, tempfile, re
 from datetime import datetime, timezone
 from pathlib import Path
 from PIL import Image, ImageOps, ImageEnhance, ImageChops, ImageDraw, ImageFilter
@@ -252,20 +252,90 @@ def build_theme(lib,base,root=None,role_map=None):
             if not p.exists(): p.symlink_to(aliases[0])
     return name
 
+# Only directories with our exact historical signature count as disposable
+# generated themes. The cursor library is stored elsewhere and never touched.
+GENERATED_RE=re.compile(r"PointDrop-[0-9a-f]{12}\Z")
+def generated_theme_base(name,root=None):
+    if not isinstance(name,str) or not GENERATED_RE.fullmatch(name):return None
+    folder=Path(root or Path.home()/".icons")/name
+    index=folder/"index.theme";cursors=folder/"cursors"
+    try:
+        if folder.is_symlink() or index.is_symlink() or cursors.is_symlink() or not cursors.is_dir():return None
+        lines=index.read_text(encoding="utf-8").splitlines()
+        if len(lines)!=3 or lines[:2]!=["[Icon Theme]","Name=Point Drop"] or not lines[2].startswith("Inherits="):return None
+        return lines[2].split("=",1)[1]
+    except (OSError,UnicodeError):return None
+
+def valid_original(name):
+    return isinstance(name,str) and bool(name.strip()) and not name.startswith("PointDrop-") and all(c not in name for c in ("\n","\r","/","\x00"))
+
+def original_theme(lib,current,root=None):
+    if valid_original(current):return current
+    for name in (lib.data.get("original"),generated_theme_base(current,root),lib.data.get("last_original"),
+                 generated_theme_base(lib.data.get("active"),root)):
+        if valid_original(name):return name
+    raise ValueError("Original cursor theme could not be identified. Choose a non-Point Drop theme in XFCE Mouse and Touchpad and try again.")
+
+def cleanup_generated_themes(current,root=None):
+    """Remove only unmodified, inactive folders in our historical format."""
+    root=Path(root or Path.home()/".icons");removed=0
+    names={a for values in ROLES.values() for a in values}
+    if not root.is_dir() or root.is_symlink() or not current:return 0
+    for folder in root.iterdir():
+        if folder.name==current or generated_theme_base(folder.name,root) is None:continue
+        try:
+            if {p.name for p in folder.iterdir()}!={"index.theme","cursors"}:continue
+            entries=list((folder/"cursors").iterdir())
+            if any(p.name not in names or (p.is_symlink() and os.readlink(p) not in names)
+                   or (not p.is_symlink() and not p.is_file()) for p in entries):continue
+            # Verify actual Xcursor magic, not just filenames.
+            def is_cursor(p):
+                if p.is_symlink():return True
+                with p.open("rb") as f:return f.read(4)==b"Xcur"
+            if not all(is_cursor(p) for p in entries):continue
+            shutil.rmtree(folder);removed+=1
+        except OSError:continue
+    return removed
+
 def apply(lib,enabled):
     current=xfce_get()
-    original=lib.data["original"] if current==lib.data["active"] and lib.data["original"] else current
-    if not enabled:
-        if current==lib.data["active"] and lib.data["original"]: xfce_set(lib.data["original"])
-        lib.data.update(active=None,original=None,enabled=[]); lib.save(); return
-    roles={r:k for r,k in lib.data["roles"].items() if r in enabled}
-    if not roles: return apply(lib,set())
+    original=original_theme(lib,current)
+    roles={r:k for r,k in lib.data["roles"].items() if r in enabled and k in lib.data["items"]}
+    previous=lib.data.copy()
+    if not roles:
+        # Never clear the saved original before a successful, verified restore.
+        if current!=original:
+            xfce_set(original)
+            if xfce_get()!=original:raise RuntimeError("XFCE did not confirm the original theme. Try again.")
+        lib.data.update(active=None,original=None,last_original=original,enabled=[])
+        try:lib.save()
+        except Exception:lib.data=previous;raise
+        return original
     name=build_theme(lib,original,role_map=roles)
-    old=lib.data["active"]
-    previous_enabled=lib.data.get("enabled",[])
-    # Record recovery information before changing settings.
-    lib.data.update(original=original,active=name,enabled=list(roles)); lib.save()
-    try: xfce_set(name)
+    lib.data.update(original=original,last_original=original,active=name,enabled=list(roles))
+    try:
+        lib.save();xfce_set(name)
+        if xfce_get()!=name:raise RuntimeError("XFCE did not confirm the new theme. Try again.")
     except Exception:
-        lib.data.update(original=original if old else None,active=old,enabled=previous_enabled); lib.save(); raise
+        lib.data=previous;lib.save();raise
+    return name
 
+def refresh_system_cursors(theme,helper=None):
+    """Best-effort one-shot refresh of named X11 cursor resources."""
+    if os.environ.get("XDG_SESSION_TYPE","").lower()=="wayland":
+        return "Wayland session: reopen applications if cursors remain cached."
+    helper=Path(helper or Path(__file__).with_name("pointdrop-reactive"))
+    if not helper.is_file():return "Native cursor refresh helper unavailable; reopen affected applications."
+    try:
+        size=subprocess.check_output(["xfconf-query","-c","xsettings","-p","/Gtk/CursorThemeSize"],text=True,stderr=subprocess.DEVNULL,timeout=2).strip()
+        size=int(size) if size.isdigit() else 0
+    except (OSError,subprocess.SubprocessError):size=0
+    args=[str(helper),"--refresh-theme",theme,str(size)]
+    for aliases in ROLES.values():
+        for alias in aliases:args.extend((alias,aliases[0]))
+    try:
+        result=subprocess.run(args,capture_output=True,text=True,timeout=8)
+        if result.returncode:return result.stderr.strip() or "Some cached cursors could not be refreshed; reopen affected applications."
+        return ""
+    except (OSError,subprocess.TimeoutExpired):
+        return "Could not refresh cached cursors; reopen affected applications."
