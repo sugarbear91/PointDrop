@@ -1,7 +1,7 @@
 """Portable image processing and Xcursor encoding; no GUI imports."""
 import io, json, os, struct, subprocess, uuid, zipfile, shutil
 from pathlib import Path
-from PIL import Image, ImageOps, ImageEnhance
+from PIL import Image, ImageOps, ImageEnhance, ImageChops, ImageDraw, ImageFilter
 from collections import deque
 
 ROLES = {
@@ -31,16 +31,81 @@ def load_image(source):
         if im.width*im.height > MAX_IMAGE_PIXELS: raise ValueError("Image too large (20 megapixel limit).")
         return ImageOps.exif_transpose(im).convert("RGBA")
 
-def canvas_image(im, size):
-    im=im.copy()
-    im.thumbnail((size,size),Image.Resampling.LANCZOS)
-    # Upscale too, for explicitly chosen oversized cursors.
-    if max(im.size)<size:
-        scale=size/max(im.size)
-        im=im.resize((max(1,round(im.width*scale)),max(1,round(im.height*scale))),Image.Resampling.LANCZOS)
+def canvas_image(im, size, sharpen=False):
+    """Render from the master exactly once, preserving aspect ratio and alpha."""
+    im=im.convert("RGBA")
+    scale=size/max(im.size)
+    dims=(max(1,round(im.width*scale)),max(1,round(im.height*scale)))
+    if dims!=im.size:
+        im=im.resize(dims,Image.Resampling.LANCZOS)
+    if sharpen and size<=64:
+        # Contrast enhancement should not destroy the antialiased alpha mask.
+        alpha=im.getchannel("A")
+        rgb=im.convert("RGB").filter(ImageFilter.UnsharpMask(radius=0.65,percent=85,threshold=3))
+        im=rgb.convert("RGBA");im.putalpha(alpha)
     out=Image.new("RGBA",(size,size))
     out.alpha_composite(im,((size-im.width)//2,(size-im.height)//2))
     return out
+
+def map_hotspot(point, from_size, to_size):
+    return tuple(max(0,min(to_size-1,int((v+.5)*to_size/from_size))) for v in point)
+
+def trim_transparency(im):
+    bounds=im.getchannel("A").getbbox()
+    if not bounds: raise ValueError("Nothing remains. Undo the removal.")
+    return im.crop(bounds)
+
+def color_mask(im, color, tolerance):
+    """Mask of pixels close to a selected RGB color."""
+    rgb=im.convert("RGB")
+    delta=ImageChops.difference(rgb,Image.new("RGB",rgb.size,tuple(color[:3])))
+    r,g,b=delta.split()
+    distance=ImageChops.lighter(ImageChops.lighter(r,g),b)
+    return distance.point(lambda x:255 if x<=tolerance else 0)
+
+def remove_selected_color(im, point, tolerance=30, all_matches=False):
+    out=im.convert("RGBA")
+    if out.getpixel(point)[3]==0: raise ValueError("Choose a visible background pixel.")
+    mask=color_mask(out,out.getpixel(point),tolerance)
+    if not all_matches:
+        # Flood fill only the connected region selected by the user.
+        ImageDraw.floodfill(mask,point,128)
+        mask=mask.point(lambda x:255 if x==128 else 0)
+    out.putalpha(ImageChops.multiply(out.getchannel("A"),ImageOps.invert(mask)))
+    if not out.getchannel("A").getbbox():raise ValueError("Selection would remove the entire image. Reduce tolerance.")
+    return out
+
+def polygon_cutout(im,points):
+    """Keep the area inside a user-drawn outline; soften the edge slightly."""
+    if len(points)<3: raise ValueError("Click at least three points around the subject.")
+    out=im.convert("RGBA")
+    mask=Image.new("L",out.size)
+    ImageDraw.Draw(mask).polygon(points,fill=255)
+    mask=mask.filter(ImageFilter.GaussianBlur(radius=.65))
+    out.putalpha(ImageChops.multiply(out.getchannel("A"),mask))
+    return trim_transparency(out)
+
+def smart_cutout(im,box):
+    """Optional offline OpenCV GrabCut; user defines the foreground area."""
+    try:
+        import cv2
+        import numpy as np
+    except ImportError as e:
+        raise RuntimeError("Smart select needs python3-opencv. Use Outline subject instead, or install it once with sudo apt install python3-opencv.") from e
+    out=im.convert("RGBA")
+    w,h=out.size
+    x0,y0,x1,y1=box
+    x0=max(0,x0);y0=max(0,y0);x1=min(w,x1);y1=min(h,y1)
+    if x1-x0<3 or y1-y0<3 or (x0,y0,x1,y1)==(0,0,w,h):
+        raise ValueError("Draw a rectangle around the subject, leaving some background outside.")
+    rgb=np.array(out.convert("RGB"))
+    mask=np.zeros((h,w),np.uint8)
+    bg=np.zeros((1,65),np.float64);fg=np.zeros((1,65),np.float64)
+    cv2.grabCut(rgb,mask,(x0,y0,x1-x0,y1-y0),bg,fg,5,cv2.GC_INIT_WITH_RECT)
+    keep=np.where((mask==cv2.GC_FGD)|(mask==cv2.GC_PR_FGD),255,0).astype(np.uint8)
+    alpha=Image.fromarray(keep).filter(ImageFilter.GaussianBlur(radius=.65))
+    out.putalpha(ImageChops.multiply(out.getchannel("A"),alpha))
+    return trim_transparency(out)
 
 def suggest_hotspot(im):
     alpha=im.getchannel("A")
@@ -53,26 +118,33 @@ def suggest_hotspot(im):
             if x<x1 and alpha.getpixel((x,y))>48: return x,y
     return x0,y0
 
-def remove_background(im,tolerance=38):
-    """Flood-fill edge-connected pixels similar to the four corner colors."""
-    im=im.convert("RGBA")
-    if max(im.size)>1600: im.thumbnail((1600,1600),Image.Resampling.LANCZOS)
-    w,h=im.size
-    px=im.load()
-    colors=[px[x,y] for x,y in [(0,0),(w-1,0),(0,h-1),(w-1,h-1)]]
-    q=deque([(x,0) for x in range(w)]+[(x,h-1) for x in range(w)]+[(0,y) for y in range(h)]+[(w-1,y) for y in range(h)])
-    seen=bytearray(w*h)
-    while q:
-        x,y=q.popleft()
-        if not (0<=x<w and 0<=y<h): continue
-        i=y*w+x
-        if seen[i]: continue
-        seen[i]=1
-        p=px[x,y]
-        if p[3]==0 or any(max(abs(p[j]-c[j]) for j in range(3))<=tolerance for c in colors):
-            px[x,y]=(p[0],p[1],p[2],0)
-            q.extend(((x-1,y),(x+1,y),(x,y-1),(x,y+1)))
-    return im
+def remove_background(im,tolerance=25):
+    """Conservative automatic removal for consistent solid backgrounds.
+    Complex scenes are left unchanged rather than deleting the subject.
+    """
+    out=im.convert("RGBA")
+    w,h=out.size
+    # Sample the edge, so a dark corner is not automatically a background class.
+    step=max(1,max(w,h)//180)
+    coords=list(dict.fromkeys([(x,0) for x in range(0,w,step)]+[(x,h-1) for x in range(0,w,step)]+[(0,y) for y in range(0,h,step)]+[(w-1,y) for y in range(0,h,step)]))
+    samples=[(p,out.getpixel(p)) for p in coords if out.getpixel(p)[3]>128]
+    if not samples:raise ValueError("Image edges already have transparency. Use Pick background for remaining areas.")
+    # Find the most consistent edge color, require a strong majority.
+    colors=[c for _,c in samples]
+    match=lambda a,b:max(abs(a[j]-b[j]) for j in range(3))<=tolerance
+    candidates=colors[::max(1,len(colors)//48)]
+    best=max(candidates,key=lambda c:sum(match(c,p) for p in colors))
+    count=sum(match(best,c) for c in colors)
+    if count/len(colors)<.72:
+        raise ValueError("Mixed photo background detected. Use Outline subject or Smart select instead.")
+    mask=color_mask(out,best,tolerance)
+    # Flood each matching edge region only. Do not remove similar subject colors in the interior.
+    for x,y in coords:
+        if mask.getpixel((x,y))==255:ImageDraw.floodfill(mask,(x,y),128)
+    mask=mask.point(lambda x:255 if x==128 else 0)
+    out.putalpha(ImageChops.multiply(out.getchannel("A"),ImageOps.invert(mask)))
+    if not out.getchannel("A").getbbox():raise ValueError("Removal would erase the whole image. Use a lower tolerance.")
+    return out
 
 def encode_xcursor(frames):
     """Create native little-endian Xcursor bytes from (RGBA, hotspot, delay) frames."""
@@ -99,17 +171,22 @@ class Library:
     def __init__(self, path=DATA):
         self.path=Path(path); self.path.mkdir(parents=True,exist_ok=True)
         self.images=self.path/"images"; self.images.mkdir(exist_ok=True)
+        self.masters=self.path/"masters"; self.masters.mkdir(exist_ok=True)
         self.db=self.path/"library.json"
         self.data=json.loads(self.db.read_text()) if self.db.exists() else {"items":{},"roles":{},"original":None,"active":None,"enabled":[]}
     def save(self): atomic_json(self.db,self.data)
-    def add(self,name,im,hotspot):
+    def add(self,name,im,hotspot,master=None):
         key=uuid.uuid4().hex; im.save(self.images/(key+".png"))
+        if master is not None:master.save(self.masters/(key+".png"))
         self.data["items"][key]={"name":name.strip()[:100] or "Untitled","size":im.width,"hotspot":list(hotspot),"favorite":False}
         self.save(); return key
     def image(self,key): return load_image(self.images/(key+".png"))
+    def master(self,key):
+        path=self.masters/(key+".png")
+        return load_image(path) if path.exists() else self.image(key)
     def delete(self,key):
         self.data["roles"]={r:k for r,k in self.data["roles"].items() if k!=key}
-        self.data["items"].pop(key); (self.images/(key+".png")).unlink(missing_ok=True); self.save()
+        self.data["items"].pop(key); (self.images/(key+".png")).unlink(missing_ok=True); (self.masters/(key+".png")).unlink(missing_ok=True); self.save()
     def assign(self,role,key):
         if role not in ROLES: raise ValueError("Unknown cursor role")
         if key is None: self.data["roles"].pop(role,None)
@@ -121,7 +198,10 @@ class Library:
         manifest={"format":"pointdrop-1","items":{k:self.data["items"][k] for k in keys},"roles":{r:k for r,k in self.data["roles"].items() if k in keys}}
         with zipfile.ZipFile(path,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("manifest.json",json.dumps(manifest))
-            for k in keys: z.write(self.images/(k+".png"),"images/"+k+".png")
+            for k in keys:
+                z.write(self.images/(k+".png"),"images/"+k+".png")
+                master=self.masters/(k+".png")
+                if master.exists():z.write(master,"masters/"+k+".png")
     def import_pack(self,path):
         with zipfile.ZipFile(path) as z:
             if len(z.infolist())>1001 or sum(i.file_size for i in z.infolist())>100_000_000: raise ValueError("Package exceeds size limit.")
@@ -135,10 +215,13 @@ class Library:
                 h=meta["hotspot"]
                 if im.width!=im.height or im.width>256 or len(h)!=2 or not all(type(v)==int for v in h) or not(0<=h[0]<im.width and 0<=h[1]<im.height): raise ValueError("Invalid cursor data.")
                 if not isinstance(meta.get("name"),str): raise ValueError("Invalid name.")
-                staged.append((key,meta,im,h))
+                master_name="masters/"+key+".png"
+                master=load_image(io.BytesIO(z.read(master_name))) if master_name in z.namelist() else None
+                if master is not None and max(master.size)>1600:raise ValueError("Invalid master image dimensions.")
+                staged.append((key,meta,im,h,master))
             mapping={}
-            for key,meta,im,h in staged:
-                new=self.add(meta["name"],im,h); mapping[key]=new
+            for key,meta,im,h,master in staged:
+                new=self.add(meta["name"],im,h,master); mapping[key]=new
                 self.data["items"][new]["favorite"]=bool(meta.get("favorite"))
             # Imported role assignments fill empty slots only.
             for role,key in manifest.get("roles",{}).items():

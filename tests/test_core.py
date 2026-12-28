@@ -48,4 +48,51 @@ class Tests(unittest.TestCase):
         with patch("pointdrop.core.xfce_get",return_value="PointDrop-test"),patch("pointdrop.core.xfce_set") as setter:
             apply(self.lib,set());setter.assert_called_with("Adwaita")
         self.assertIsNone(self.lib.data["active"])
+    def test_hotspot_mapping(self):
+        self.assertEqual(map_hotspot((511,511),512,24),(23,23))
+        self.assertEqual(map_hotspot((0,0),512,24),(0,0))
+        self.assertEqual(map_hotspot((12,12),24,48),(25,25))
+    def test_small_cursor_render(self):
+        im=Image.new("RGBA",(640,960),(0,0,0,0))
+        ImageDraw.Draw(im).ellipse((20,20,600,900),fill=(160,80,40,255))
+        original=im.tobytes()
+        small=canvas_image(im,24,True)
+        self.assertEqual(small.size,(24,24));self.assertEqual(im.tobytes(),original)
+        self.assertEqual(small.getchannel("A").tobytes(),canvas_image(im,24,False).getchannel("A").tobytes())
+        self.assertGreater(sum(0<a<255 for a in small.getchannel("A").getdata()),0)
+    def test_pick_background(self):
+        im=Image.new("RGBA",(60,60),"white")
+        ImageDraw.Draw(im).rectangle((15,15,45,45),outline="black",width=4)
+        local=remove_selected_color(im,(0,0),15,False)
+        self.assertEqual(local.getpixel((30,30))[3],255)
+        all_matches=remove_selected_color(im,(0,0),15,True)
+        self.assertEqual(all_matches.getpixel((30,30))[3],0)
+        self.assertEqual(all_matches.getpixel((16,16))[3],255)
+    def test_mixed_background_rejected(self):
+        im=Image.new("RGBA",(40,40),"red")
+        ImageDraw.Draw(im).rectangle((20,0,39,39),fill="blue")
+        with self.assertRaisesRegex(ValueError,"Mixed photo"):
+            remove_background(im)
+    def test_outline(self):
+        im=Image.new("RGBA",(60,60),"white")
+        ImageDraw.Draw(im).rectangle((10,10,49,49),fill="black")
+        out=polygon_cutout(im,[(10,10),(49,10),(49,49),(10,49)])
+        self.assertLess(out.width,60)
+        self.assertEqual(out.getpixel((out.width//2,out.height//2)),(0,0,0,255))
+    def test_master_roundtrip(self):
+        src=Image.new("RGBA",(400,250),"red")
+        key=self.lib.add("Large master",canvas_image(src,24), (1,1),src)
+        self.assertEqual(self.lib.master(key).size,(400,250))
+        p=self.root/"backup-with-master.pdrop";self.lib.export(p,[key])
+        dest=Library(self.root/"dest");dest.import_pack(p)
+        k=next(iter(dest.data["items"]))
+        self.assertEqual(dest.image(k).size,(24,24));self.assertEqual(dest.master(k).size,(400,250))
+    def test_optional_smart_cutout(self):
+        try:import cv2
+        except ImportError:self.skipTest("Optional OpenCV module not available")
+        im=Image.new("RGBA",(100,100),"white")
+        ImageDraw.Draw(im).ellipse((30,30,69,69),fill="black")
+        out=smart_cutout(im,(20,20,80,80))
+        self.assertLess(out.width,90)
+        self.assertGreater(out.getpixel((out.width//2,out.height//2))[3],200)
 if __name__=="__main__":unittest.main()

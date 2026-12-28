@@ -6,7 +6,7 @@ gi.require_version("Gtk","3.0")
 gi.require_version("Gdk","3.0")
 from gi.repository import Gtk,Gdk,GdkPixbuf,GLib
 from PIL import Image,ImageDraw,ImageEnhance
-from .core import Library,ROLES,load_image,canvas_image,suggest_hotspot,remove_background,apply,build_theme,encode_xcursor
+from .core import Library,ROLES,load_image,canvas_image,suggest_hotspot,remove_background,apply,build_theme,encode_xcursor,map_hotspot,remove_selected_color,trim_transparency,polygon_cutout,smart_cutout
 
 def button(text,callback):
     b=Gtk.Button(label=text); b.connect("clicked",lambda *_:callback()); return b
@@ -28,10 +28,10 @@ def vbox(*widgets):
 
 class Editor(Gtk.DrawingArea):
     def __init__(self, app):
-        super().__init__(); self.app=app; self.set_size_request(300,280)
+        super().__init__(); self.app=app; self.set_size_request(300,220)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.BUTTON_RELEASE_MASK|Gdk.EventMask.POINTER_MOTION_MASK)
         self.connect("draw",self.draw); self.connect("button-press-event",self.press); self.connect("button-release-event",self.release); self.connect("motion-notify-event",self.motion)
-        self.start=None; self.end=None; self.geometry=None
+        self.start=None; self.end=None; self.geometry=None; self.outline=[]
     def draw(self,_,cr):
         w,h=self.get_allocated_width(),self.get_allocated_height()
         cr.set_source_rgb(.14,.15,.16);cr.paint()
@@ -45,16 +45,26 @@ class Editor(Gtk.DrawingArea):
         for j in range(0,hh,12):
             for i in range(0,ww,12):
                 c=.68 if (i//12+j//12)%2 else .85;cr.set_source_rgb(c,c,c);cr.rectangle(x+i,y+j,min(12,ww-i),min(12,hh-j));cr.fill()
-        p=pixbuf(im.resize((ww,hh),Image.Resampling.NEAREST if scale>1 else Image.Resampling.LANCZOS))
+        p=pixbuf(im.resize((ww,hh),Image.Resampling.LANCZOS))
         Gdk.cairo_set_source_pixbuf(cr,p,x,y);cr.paint()
         if self.app.mode.get_active_text()=="Click point":
             hx,hy=self.app.hotspot
-            hx=x+(hx+.5)*ww/im.width;hy=y+(hy+.5)*hh/im.height
+            size=self.app.target_size()
+            hx=x+(hx+.5)*ww/size;hy=y+(hy+.5)*hh/size
             cr.set_source_rgb(.9,.2,.2);cr.set_line_width(2)
             cr.move_to(hx-9,hy);cr.line_to(hx+9,hy);cr.move_to(hx,hy-9);cr.line_to(hx,hy+9);cr.stroke()
-        if self.start and self.end and self.app.mode.get_active_text()=="Crop":
+        if self.start and self.end and self.app.mode.get_active_text() in ("Crop","Smart select"):
             a,b=self.start;c,d=self.end;cr.set_source_rgb(.2,.8,.55);cr.set_line_width(2)
             cr.rectangle(x+min(a,c)*ww/im.width,y+min(b,d)*hh/im.height,abs(a-c)*ww/im.width,abs(b-d)*hh/im.height);cr.stroke()
+        if self.outline and self.app.mode.get_active_text()=="Outline subject":
+            cr.set_source_rgb(.15,.95,.6);cr.set_line_width(2)
+            for i,(a,b) in enumerate(self.outline):
+                xx=x+(a+.5)*ww/im.width;yy=y+(b+.5)*hh/im.height
+                if i:cr.line_to(xx,yy)
+                else:cr.move_to(xx,yy)
+            cr.stroke()
+            for a,b in self.outline:
+                cr.arc(x+(a+.5)*ww/im.width,y+(b+.5)*hh/im.height,3,0,6.29);cr.fill()
     def point(self,e):
         if not self.geometry:return None
         x,y,w,h,iw,ih=self.geometry
@@ -63,27 +73,33 @@ class Editor(Gtk.DrawingArea):
         if e.button!=1 or self.app.source is None:return
         p=self.point(e); mode=self.app.mode.get_active_text()
         if p is None:return
-        if mode=="Click point":self.app.hotspot=p;self.app.refresh(False)
-        elif mode=="Crop":self.start=self.end=p;self.queue_draw()
+        if mode=="Click point":
+            self.app.hotspot=map_hotspot(p,self.geometry[4],self.app.target_size());self.app.refresh(False)
+        elif mode in ("Crop","Smart select"):self.start=self.end=p;self.queue_draw()
+        elif mode=="Pick background":self.app.pick_background(p)
+        elif mode=="Outline subject":self.outline.append(p);self.queue_draw()
         elif mode=="Erase":self.app.push();self.start=p;self.app.erase(p)
     def motion(self,_,e):
         if self.start is None:return
         p=self.point(e)
         if p is None:return
-        if self.app.mode.get_active_text()=="Crop":self.end=p;self.queue_draw()
+        if self.app.mode.get_active_text() in ("Crop","Smart select"):self.end=p;self.queue_draw()
         elif self.app.mode.get_active_text()=="Erase":self.app.erase(p,self.start);self.start=p
     def release(self,_,e):
-        if self.start is not None and self.app.mode.get_active_text()=="Crop" and self.end:
+        if self.start is not None and self.app.mode.get_active_text() in ("Crop","Smart select") and self.end:
             a,b=self.start;c,d=self.end
             if abs(a-c)>1 and abs(b-d)>1:
-                self.app.push();self.app.source=self.app.source.crop((min(a,c),min(b,d),max(a,c)+1,max(b,d)+1));self.app.refresh()
+                box=(min(a,c),min(b,d),max(a,c)+1,max(b,d)+1)
+                if self.app.mode.get_active_text()=="Smart select":
+                    self.app.attempt(lambda:self.app.replace_source(smart_cutout(self.app.source,box)))
+                else:self.app.replace_source(self.app.source.crop(box))
         self.start=self.end=None;self.queue_draw()
 
 class PointDrop(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Point Drop"); self.set_default_size(910,680); self.set_size_request(760,540)
+        super().__init__(title="Point Drop"); self.set_default_size(980,680); self.set_size_request(760,600)
         self.connect("destroy",Gtk.main_quit)
-        self.lib=Library();self.source=None;self.history=[];self.hotspot=(0,0);self.widget=None;self.dark=True
+        self.lib=Library();self.source=None;self.history=[];self.hotspot=(0,0);self.last_size=48;self.quick_window=None;self.dark=True
         Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme",True)
         outer=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=0);self.add(outer)
         side=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8);side.set_size_request(155,-1);side.set_border_width(12);outer.pack_start(side,False,False,0)
@@ -91,7 +107,7 @@ class PointDrop(Gtk.Window):
         self.stack=Gtk.Stack();self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE);self.stack.set_transition_duration(120);outer.pack_start(self.stack,True,True,0)
         for name,title in [("create","Create"),("library","My cursors"),("roles","Cursor roles"),("settings","Settings")]:
             side.pack_start(button(title,lambda n=name:self.navigate(n)),False,False,0)
-        side.pack_end(label("Offline · Linux\nv0.1.0"),False,False,0)
+        side.pack_end(label("Offline · Linux\nv0.2.0"),False,False,0)
         for n in ["create","library","roles","settings"]:
             page=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);page.set_border_width(18);self.stack.add_named(page,n);setattr(self,n+"_page",page)
         self.build_create();self.build_library();self.build_roles();self.build_settings();self.navigate("create")
@@ -116,26 +132,52 @@ class PointDrop(Gtk.Window):
         self.name=Gtk.Entry();self.name.set_placeholder_text("Cursor name")
         self.size=Gtk.ComboBoxText()
         for size in (16,24,32,48,64,96,128,192,256):self.size.append_text(str(size))
-        self.size.set_active(3);self.size.connect("changed",lambda *_:self.refresh())
+        self.size.set_active(3);self.size.connect("changed",lambda *_:self.resize_cursor())
         self.mode=Gtk.ComboBoxText()
-        for mode in ("Click point","Crop","Erase"):self.mode.append_text(mode)
-        self.mode.set_active(0);self.mode.connect("changed",lambda *_:self.editor.queue_draw())
+        for mode in ("Click point","Crop","Erase","Pick background","Outline subject","Smart select"):self.mode.append_text(mode)
+        self.mode.set_active(0);self.mode.connect("changed",lambda *_:self.mode_changed())
         self.status=label("Choose or drop a local image to begin.")
         p.pack_start(hbox(button("Browse",self.browse),button("Paste image",self.paste),button("Undo",self.undo),button("Rotate",self.rotate),button("Remove background",self.remove)),False,False,0)
         p.pack_start(hbox(label("Size"),self.size,label("Tool"),self.mode,button("Auto click point",lambda:self.refresh()),button("Enhance",self.enhance)),False,False,0)
+        self.tolerance=Gtk.SpinButton.new_with_range(5,100,5);self.tolerance.set_value(25)
+        self.all_matches=Gtk.CheckButton(label="All matching colors")
+        self.all_matches.set_tooltip_text("May remove matching colors from the subject too.")
+        self.detail=Gtk.CheckButton(label="Small cursor detail");self.detail.set_active(True);self.detail.connect("toggled",lambda *_:self.refresh(False))
+        p.pack_start(hbox(label("Tolerance"),self.tolerance,self.all_matches,button("Finish outline",self.finish_outline),button("Trim",self.trim)),False,False,0)
+        self.help_text=label("Click point: choose the precise location that clicks.")
+        self.help_text.set_line_wrap(True);p.pack_start(self.help_text,False,False,0)
         row=Gtk.Box(spacing=8);row.pack_start(self.name,True,True,0);row.pack_start(button("Save cursor",self.save_cursor),False,False,0);row.pack_start(button("Export Xcursor",self.export_xcursor),False,False,0);p.pack_start(row,False,False,0)
         p.pack_start(self.status,False,False,0)
-        self.preview=Gtk.Image();self.preview.set_size_request(64,64);p.pack_start(hbox(label("Actual-size preview"),self.preview),False,False,0)
+        self.preview=Gtk.Image();self.preview.set_size_request(96,96)
+        self.preview_title=label("Actual-size preview")
+        p.pack_start(hbox(self.preview_title,self.preview,self.detail),False,False,0)
     def target_size(self):return int(self.size.get_active_text())
     def editor_image(self):
         if self.source is None:return None
-        return canvas_image(self.source,self.target_size()) if self.mode.get_active_text()=="Click point" else self.source
+        return canvas_image(self.source,max(512,max(self.source.size))) if self.mode.get_active_text()=="Click point" else self.source
+    def resize_cursor(self):
+        new_size=self.target_size();self.hotspot=map_hotspot(self.hotspot,self.last_size,new_size);self.last_size=new_size
+        self.refresh(False)
+    def mode_changed(self):
+        self.editor.outline=[];self.editor.start=None;self.editor.end=None
+        tips={"Click point":"Click the desired hotspot on the full-resolution image.","Crop":"Drag a box around the area to keep.","Erase":"Drag to erase unwanted pixels; Undo restores them.","Pick background":"Click a background color. Use tolerance and All matching colors to control removal.","Outline subject":"Click points around the outline of the subject, then Finish outline.","Smart select":"Drag a rectangle around the subject, leaving some background outside (optional OpenCV)."}
+        self.help_text.set_text(tips.get(self.mode.get_active_text(),""))
+        self.editor.queue_draw()
+    def replace_source(self,result):
+        self.push();self.source=result;self.editor.outline=[];self.refresh()
+    def finish_outline(self):
+        if self.source is None:return
+        self.attempt(lambda:self.replace_source(polygon_cutout(self.source,self.editor.outline)))
+    def trim(self):
+        if self.source is not None:self.attempt(lambda:self.replace_source(trim_transparency(self.source)))
+    def pick_background(self,point):
+        self.attempt(lambda:self.replace_source(remove_selected_color(self.source,point,self.tolerance.get_value_as_int(),self.all_matches.get_active())))
     def push(self):
         self.history.append(self.source.copy());self.history=self.history[-8:]
     def undo(self):
         if self.history:self.source=self.history.pop();self.refresh()
     def open(self,path):
-        self.source=load_image(path);self.source.thumbnail((1600,1600),Image.Resampling.LANCZOS);self.name.set_text(Path(path).stem);self.history=[];self.mode.set_active(0);self.refresh()
+        self.source=load_image(path);self.source.thumbnail((1600,1600),Image.Resampling.LANCZOS);self.name.set_text(Path(path).stem);self.history=[];self.editor.outline=[];self.mode.set_active(0);self.refresh()
     def browse(self):
         path=self.choose("Choose an image")
         if path:self.attempt(lambda:self.open(path))
@@ -151,18 +193,20 @@ class PointDrop(Gtk.Window):
         if not p:return self.message("No image found on clipboard.")
         ok,raw=p.save_to_bufferv("png",[],[])
         if ok:
-            self.source=load_image(io.BytesIO(raw));self.source.thumbnail((1600,1600));self.history=[];self.name.set_text("Clipboard image");self.refresh()
+            self.source=load_image(io.BytesIO(raw));self.source.thumbnail((1600,1600));self.history=[];self.editor.outline=[];self.name.set_text("Clipboard image");self.mode.set_active(0);self.refresh()
     def refresh(self,auto=True):
         if self.source is None:return
-        image=canvas_image(self.source,self.target_size())
+        image=canvas_image(self.source,self.target_size(),self.detail.get_active())
         if auto:self.hotspot=suggest_hotspot(image)
-        self.preview.set_from_pixbuf(pixbuf(image))
+        preview=image.copy();preview.thumbnail((96,96),Image.Resampling.LANCZOS)
+        self.preview_title.set_text("Actual-size preview" if image.width<=96 else "Scaled preview (96 px)")
+        self.preview.set_from_pixbuf(pixbuf(preview))
         self.editor.queue_draw();warning=" • Large cursors may be limited by display hardware." if image.width>96 else ""
         self.status.set_text(f"{image.width} × {image.height} px · click point {self.hotspot[0]}, {self.hotspot[1]}"+warning)
     def rotate(self):
         if self.source is not None:self.push();self.source=self.source.rotate(-90,expand=True);self.refresh()
     def remove(self):
-        if self.source is not None:self.attempt(lambda:(self.push(),setattr(self,"source",remove_background(self.source)),self.refresh()))
+        if self.source is not None:self.attempt(lambda:self.replace_source(remove_background(self.source,self.tolerance.get_value_as_int())))
     def enhance(self):
         if self.source is not None:self.push();self.source=ImageEnhance.Sharpness(ImageEnhance.Contrast(self.source).enhance(1.12)).enhance(1.4);self.refresh()
     def erase(self,p,previous=None):
@@ -172,12 +216,12 @@ class PointDrop(Gtk.Window):
         draw.ellipse(pts,fill=(0,0,0,0));self.refresh()
     def cursor(self):
         if self.source is None:raise ValueError("Import an image first.")
-        im=canvas_image(self.source,self.target_size())
+        im=canvas_image(self.source,self.target_size(),self.detail.get_active())
         if not im.getchannel("A").getbbox():raise ValueError("The cursor is completely transparent.")
         return im
     def save_cursor(self):
         def work():
-            key=self.lib.add(self.name.get_text(),self.cursor(),self.hotspot);self.message("Cursor saved. Assign it to a role in Cursor roles.");self.navigate("library")
+            key=self.lib.add(self.name.get_text(),self.cursor(),self.hotspot,self.source);self.message("Cursor saved. Assign it to a role in Cursor roles.");self.navigate("library")
         self.attempt(work)
     def export_xcursor(self):
         def work():
@@ -204,13 +248,13 @@ class PointDrop(Gtk.Window):
     def favorite(self,key):
         m=self.lib.data["items"][key];m["favorite"]=not m["favorite"];self.lib.save();self.update_library()
     def edit(self,key):
-        m=self.lib.data["items"][key];self.source=self.lib.image(key);self.history=[];self.name.set_text(m["name"]);self.size.set_active([16,24,32,48,64,96,128,192,256].index(m["size"]) if m["size"] in (16,24,32,48,64,96,128,192,256) else 3);self.mode.set_active(0);self.hotspot=tuple(m["hotspot"]);self.refresh(False);self.navigate("create")
+        m=self.lib.data["items"][key];self.source=self.lib.master(key);self.history=[];self.editor.outline=[];self.name.set_text(m["name"]);self.size.set_active([16,24,32,48,64,96,128,192,256].index(m["size"]) if m["size"] in (16,24,32,48,64,96,128,192,256) else 3);self.mode.set_active(0);self.hotspot=tuple(m["hotspot"]);self.refresh(False);self.navigate("create")
     def rename(self,key):
         d=Gtk.Dialog(title="Rename cursor",transient_for=self,modal=True);d.add_buttons("Cancel",Gtk.ResponseType.CANCEL,"Save",Gtk.ResponseType.OK);e=Gtk.Entry();e.set_text(self.lib.data["items"][key]["name"]);d.get_content_area().add(e);d.show_all()
         if d.run()==Gtk.ResponseType.OK and e.get_text().strip():self.lib.data["items"][key]["name"]=e.get_text().strip()[:100];self.lib.save()
         d.destroy();self.update_library()
     def duplicate(self,key):
-        m=self.lib.data["items"][key];self.lib.add(m["name"]+" copy",self.lib.image(key),m["hotspot"]);self.update_library()
+        m=self.lib.data["items"][key];self.lib.add(m["name"]+" copy",self.lib.image(key),m["hotspot"],self.lib.master(key));self.update_library()
     def delete(self,key):
         d=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.YES_NO,text="Delete this cursor from the collection?");answer=d.run();d.destroy()
         if answer==Gtk.ResponseType.YES:self.lib.delete(key);self.update_library()
@@ -245,17 +289,17 @@ class PointDrop(Gtk.Window):
     def restore(self):
         self.attempt(lambda:(apply(self.lib,set()),self.update_roles(),self.message("Original cursor settings restored.")))
     def quick_panel(self):
-        if self.widget:self.widget.present();return
+        if self.quick_window:self.quick_window.present();return
         w=Gtk.Window(title="Point Drop Quick Panel");w.set_default_size(280,120);w.set_keep_above(True);w.set_resizable(False)
         box=vbox(label("Point Drop"),button("Open cursor roles",lambda:(self.navigate("roles"),self.present())),button("Restore original",self.restore));box.set_border_width(12);w.add(box)
-        w.connect("destroy",lambda *_:setattr(self,"widget",None));self.widget=w;w.show_all()
+        w.connect("destroy",lambda *_:setattr(self,"quick_window",None));self.quick_window=w;w.show_all()
     def build_settings(self):
         p=self.settings_page;p.pack_start(label("Settings"),False,False,0)
         ch=Gtk.CheckButton(label="Dark theme");ch.set_active(True);ch.connect("toggled",lambda c:Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme",c.get_active()));p.pack_start(ch,False,False,0)
         p.pack_start(button("Open quick panel",self.quick_panel),False,False,0)
         p.pack_start(label("Local collection: "+str(self.lib.path)),False,False,0)
         p.pack_start(label("No network connections or accounts required."),False,False,0)
-        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.1.0"),False,False,0)
+        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.2.0"),False,False,0)
 
 def main():
     win=PointDrop();win.show_all();Gtk.main()
