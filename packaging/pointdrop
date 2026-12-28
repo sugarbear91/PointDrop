@@ -1,0 +1,18 @@
+#!/bin/sh
+# Migrate only the exact old Point Drop-generated per-user launcher.
+# System packages never write to a user's home as root at install time.
+set -eu
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+old="$data/applications/pointdrop.desktop"
+if [ -f "$old" ] && [ ! -L "$old" ] &&
+  grep -Fxq 'Name=Point Drop' "$old" &&
+  { grep -Fxq "Exec=\"$data/pointdrop-app/launch.sh\" %f" "$old" ||
+    grep -Fxq "Exec=\"$data/pointdrop-app/launch.sh\"" "$old"; }; then
+  mkdir -p "$data/pointdrop-app"
+  backup=$(mktemp "$data/pointdrop-app/launcher-before-deb.XXXXXX")
+  if ! mv "$old" "$backup"; then rm -f "$backup"; fi
+  if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$data/applications" >/dev/null 2>&1 || true
+  fi
+fi
+exec /usr/lib/pointdrop/launch.sh "$@"

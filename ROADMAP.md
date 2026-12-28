@@ -9,7 +9,7 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 - Suggest a hotspot with a manual override.
 - Support regular and large/comical pointer sizes with functional clicking.
 - Create individual cursors and assign distinct custom images to multiple roles. Disable individual roles and restore original system theme.
-- Save, rename, duplicate, delete, favorite and eventually categorize collections.
+- Save, rename, duplicate, delete, favorite without folder/category management (user preference).
 - Export individual cursors and portable collection backups. Support offline USB transfer.
 - Keep the existing small Quick Panel, without expanded widgets. Local editor shortcuts: Ctrl+scroll and right-click undo.
 - Optional action-triggered animations; no full-theme management.
@@ -23,8 +23,8 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 - 0.3.1: Fix reactive state restoration, explicit released/held selection and previews; simulated remapping regression tests. Live user verification pending.
 - 0.4: Shared reactive role selection, X11 cursor notification repair, adjustable editor divider, original application and .pdrop icons, dedicated import zone and file association. Live verification pending.
 - 0.4.1: Restore original theme safely, refresh cached named X11 cursors, uncheck deactivated roles, remove obsolete generated theme folders, and provide recovery CLI. Live verification pending.
-- 0.4.x / later: Independent reactive pairs per role, collection categories and package cleanup. Expanded widgets and complete theme management removed by user.
-- 0.5: Portable Linux deployment including dependencies; preserve offline editing tools.
+- 0.5: Distinct .pdrop/.pdropset/.pdropanime portable file types, shared pair retained, no automatic reactive activation or new triggers. Dependency-aware amd64 .deb package plus existing ZIP; user-verification pending.
+- 0.5.x: Verify Debian installation, upgrades/uninstall, resource use and portability. Avoid new categories or independent pairs unless clearly justified. A public release URL and self-contained offline installation for fresh machines still require distribution work.
 - 1.0: Tested Linux stable release and distribution packages.
 - 2.0: Windows adapter and cursor formats; preserve portable collection.
 - 3.0: Investigate macOS cursor modification restrictions, then implement supported features.

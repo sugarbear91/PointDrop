@@ -1,11 +1,26 @@
-# Point Drop 0.4.1 — Linux Mint XFCE development release
+# Point Drop 0.5.0 — Linux Mint XFCE development release
 
-Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. v0.4.1 corrects restoration bookkeeping, adds best-effort native named-cursor refresh, and safely cleans obsolete generated themes. The previously validated v0.2.1 remains a separate release.
+Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. v0.4.1 corrects restoration bookkeeping, adds best-effort native named-cursor refresh, and safely cleans obsolete generated themes. v0.5.0 adds three portable file types and a Debian package for Linux Mint/Ubuntu-family amd64 X11 XFCE systems. The previously validated v0.2.1 remains a separate release.
 
 ## Install / update
 
+### Dependency-aware Debian package (recommended)
+
+Stop reactive and close the previous Point Drop window. Download the amd64 .deb to Downloads. From a terminal:
+
+```sh
+cd ~/Downloads
+sudo apt install ./PointDrop-Linux-v0.5.0-amd64.deb && pointdrop
+```
+
+APT resolves missing dependencies from the configured Linux repositories; installation may require internet and administrator approval. The actual app runs as a normal user and requires no network after installation. On first launch the command migrates the old ZIP-generated launcher (retaining a backup) to avoid shadowing the new system package. It does not delete your collection or previous app files. The Debian package installs application files under /usr/lib/pointdrop; user data remains under the same XDG data location. This is not a self-contained offline installer for a fresh machine, and the package has been inspected/extracted/tested in development but not installed on the user's actual Mint laptop yet.
+
+To uninstall the system package, restore original cursors first (using the app or `pointdrop-restore`), then run `sudo apt remove pointdrop`. Personal cursor data is retained. The standalone ZIP remains available without requiring administrator permissions when dependencies are already present.
+
+### ZIP / existing installation workflow
+
 1. Close Point Drop. If an earlier v0.3 engine is running, stop it first.
-2. Extract the ZIP, open the new PointDrop-0.4.1 folder in a terminal.
+2. Extract the ZIP, open the new PointDrop-0.5.0 folder in a terminal.
 3. Run:
 
 ```sh
@@ -66,18 +81,23 @@ The helper uses XQueryPointer's left-button mask and XFixes named-cursor replace
 
 To keep resources bounded, active sequences have at most 32 frames at up to 96 px; standard non-reactive cursors still support 256 px. GIF timing is retained by default (bounded to 25–2000 ms) with an optional speed slider. All frames share the idle hotspot. A large GIF exceeding the frame cap is rejected rather than silently truncated. Export active animation writes a native looping Xcursor file; the click-trigger behavior requires the helper.
 
-The current reactive sequence is saved locally, separately from the cursor library. Collection .pdrop backups continue to preserve ordinary cursors, but do not yet include reactive sequences.
+The current reactive sequence is saved locally. Use **Export package** in Reactive to save a portable .pdropanime animation, or **Import package** to load one. Loading an animation never enables it automatically; if replacing a configured sequence, the UI asks for confirmation, and the engine is stopped after a successful import. Imported images, metadata, frames, shared roles and speed are platform-neutral (no native X11 resource identifiers or absolute system paths). The native Xcursor export is separate.
 
 ## Cursor management
 - Save cursor creates a new item, Save changes updates the same item and preserves role assignments, Save as copy deliberately creates a distinct copy. Reapply checked roles after ordinary edits.
-- My cursors displays revisions and sizes. Drop a local .pdrop package on the collection import zone or use Browse packages. Export adds .pdrop if omitted. The installer registers a dedicated package icon and file association so double-click imports the package; existing desktop caches may need refreshing. This does not auto-activate imported cursors.
+- My cursors displays revisions and sizes. Drop a local Point Drop package on the import zone or use Browse packages. The installer registers all three file associations and reuses the Point Drop document icon. Existing desktop caches may need refreshing. None of the imports auto-activate a cursor.
+- **.pdrop:** an individual editable cursor; legacy .pdrop collections remain supported.
+- **.pdropset:** a collection of editable cursors and role assignments (import fills empty roles only).
+- **.pdropanime:** a released cursor, held-frame sequence, shared reactive roles and timing. Loading replaces the current editable sequence only after confirmation when applicable; existing saved cursor items are retained. The user manually activates it.
 - Complete theme management and expanded widgets are not planned; existing simple quick panel remains unchanged.
 
 ## Tests and source
-35 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
+40 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, portable animation round-trip/rollback and legacy file compatibility, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v
 ```
 
-Source: pointdrop/app.py (GTK), core.py (static engine/library), viewport.py (geometry), reactive.py (sequence and process lifecycle), native/reactive.c (small native C helper). MIT license.
+The .deb metadata and extracted payload were checked. Real graphical installation, desktop file associations, runtime behavior and CPU/RAM measurements still require testing on the target machine.
+
+Source: pointdrop/portable.py (cross-platform file exchange), pointdrop/app.py (GTK), core.py (static engine/library), viewport.py (geometry), reactive.py (sequence and process lifecycle), native/reactive.c (small native C helper). MIT license.

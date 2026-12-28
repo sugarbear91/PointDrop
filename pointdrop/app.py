@@ -10,6 +10,7 @@ from .core import Library, ROLES, load_image, canvas_image, suggest_hotspot, app
 
 from .viewport import Viewport, image_point, brush_radius
 from .reactive import ReactiveProject, ReactiveController, MAX_FRAMES, MAX_SIZE, MAX_ROLES
+from .portable import PACKAGE_SUFFIXES, export_animation, import_animation, with_suffix
 
 def button(text,callback):
     b=Gtk.Button(label=text); b.connect("clicked",lambda *_:callback()); return b
@@ -178,7 +179,7 @@ class PointDrop(Gtk.Window):
         self.stack=Gtk.Stack();self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE);self.stack.set_transition_duration(120);outer.pack_start(self.stack,True,True,0)
         for name,title in [("create","Create"),("library","My cursors"),("roles","Cursor roles"),("reactive","Reactive"),("settings","Settings")]:
             side.pack_start(button(title,lambda n=name:self.navigate(n)),False,False,0)
-        side.pack_end(label("Offline · Linux\nv0.4.1"),False,False,0)
+        side.pack_end(label("Offline · Linux\nv0.5.0"),False,False,0)
         for n in ["create","library","roles","reactive","settings"]:
             page=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);page.set_border_width(18);self.stack.add_named(page,n);setattr(self,n+"_page",page)
         self.build_create();self.build_library();self.build_roles();self.build_reactive();self.build_settings();self.navigate("create")
@@ -380,14 +381,14 @@ class PointDrop(Gtk.Window):
         p=self.library_page;p.pack_start(label("My cursors"),False,False,0)
         self.listbox=Gtk.ListBox();self.listbox.set_selection_mode(Gtk.SelectionMode.NONE);p.pack_start(scrolled(self.listbox),True,True,0)
         self.favorites=Gtk.CheckButton(label="Favorites only");self.favorites.connect("toggled",lambda *_:self.update_library())
-        p.pack_start(hbox(self.favorites,button("Import package",self.import_pack),button("Export collection",self.export_pack)),False,False,0)
+        p.pack_start(hbox(self.favorites,button("Import package",self.import_pack),button("Export set",self.export_pack)),False,False,0)
         zone=Gtk.EventBox();zone.set_size_request(-1,76)
         frame=Gtk.Frame();zone.add(frame)
         content=Gtk.Box(spacing=12);content.set_border_width(12);frame.add(content)
         icon=Path(__file__).with_name("icons")/"application-x-pointdrop.png"
         if icon.exists():
             content.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(icon),48,48,True)),False,False,0)
-        content.pack_start(label("Drop a .pdrop collection here"),True,True,0)
+        content.pack_start(label("Drop a Point Drop package here"),True,True,0)
         content.pack_start(button("Browse packages",self.import_pack),False,False,0)
         zone.drag_dest_set(Gtk.DestDefaults.ALL,[Gtk.TargetEntry.new("text/uri-list",0,0)],Gdk.DragAction.COPY)
         zone.connect("drag-data-received",self.drop_package);p.pack_start(zone,False,False,0)
@@ -429,25 +430,40 @@ class PointDrop(Gtk.Window):
         if p:self.attempt(lambda:self.import_package_path(p))
     def import_package_path(self,path):
         path=Path(path)
-        if path.suffix.lower()!=".pdrop" or not path.is_file():raise ValueError("Choose a local .pdrop collection file.")
-        count=self.lib.import_pack(path)
-        self.navigate("library");self.message(f"Imported {count} cursors.")
+        if path.suffix.lower() not in PACKAGE_SUFFIXES or not path.is_file():raise ValueError("Choose a local .pdrop, .pdropset or .pdropanime file.")
+        if path.suffix.lower()==".pdropanime":
+            if self.reactive_project.data["frames"]:
+                d=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.YES_NO,text="Replace the current reactive configuration? Saved cursors are retained. The imported animation will not activate automatically.")
+                answer=d.run();d.destroy()
+                if answer!=Gtk.ResponseType.YES:return False
+            count=import_animation(self.reactive_project,self.lib,path)
+            self.reactive_ctl.stop()
+            self.reactive_role_changing=True
+            try:
+                for r,c in self.reactive_role_checks.items():c.set_active(r in self.reactive_project.selected_roles())
+            finally:self.reactive_role_changing=False
+            self.update_role_summary();self.speed_scale.set_value(self.reactive_project.data["speed"])
+            self.navigate("reactive");self.message(f"Imported {count} reactive frame(s). Enable reactive pointer manually to use them.")
+        else:
+            count=self.lib.import_pack(path)
+            self.navigate("library");self.message(f"Imported {count} cursor(s).")
+        return True
     def drop_package(self,_,context,x,y,data,info,time):
         success=False
         try:
             uris=data.get_uris() or []
-            if len(uris)!=1:raise ValueError("Drop one .pdrop collection at a time.")
+            if len(uris)!=1:raise ValueError("Drop one Point Drop package at a time.")
             path,host=GLib.filename_from_uri(uris[0])
-            if host and host!="localhost":raise ValueError("Choose a local .pdrop file.")
-            self.import_package_path(path);success=True
+            if host and host!="localhost":raise ValueError("Choose a local Point Drop file.")
+            success=self.import_package_path(path)
         except Exception as exc:self.message(exc,True)
         Gtk.drag_finish(context,success,False,time)
     def export_pack(self):
-        p=self.choose("Export collection",True,"pointdrop-collection.pdrop")
-        if p:self.attempt(lambda:self.lib.export(p if p.lower().endswith(".pdrop") else p+".pdrop"))
+        p=self.choose("Export cursor set",True,"pointdrop-collection.pdropset")
+        if p:self.attempt(lambda:self.lib.export(with_suffix(p,".pdropset")))
     def export_one(self,key):
         p=self.choose("Export cursor package",True,"cursor.pdrop")
-        if p:self.lib.export(p if p.lower().endswith(".pdrop") else p+".pdrop",[key])
+        if p:self.lib.export(with_suffix(p,".pdrop"),[key])
     def build_roles(self):
         p=self.roles_page;p.pack_start(label("Cursor roles — choose an image for each system cursor"),False,False,0)
         self.roles_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6);p.pack_start(scrolled(self.roles_box),True,True,0)
@@ -504,7 +520,7 @@ class PointDrop(Gtk.Window):
         self.frame_combo=Gtk.ComboBoxText()
         row=Gtk.Box(spacing=8);row.pack_start(label("Released (0)"),False,False,0);row.pack_start(self.idle_combo,True,True,0);p.pack_start(row,False,False,0)
         row=Gtk.Box(spacing=8);row.pack_start(label("Held (1)"),False,False,0);row.pack_start(self.frame_combo,True,True,0);row.pack_start(button("Set held cursor",self.reactive_set_pressed),False,False,0);p.pack_start(row,False,False,0)
-        p.pack_start(hbox(button("Add animation frame",self.reactive_add),button("Import GIF",self.reactive_gif)),False,False,0)
+        p.pack_start(hbox(button("Add frame",self.reactive_add),button("Import GIF",self.reactive_gif),button("Import package",self.import_pack),button("Export package",self.export_reactive_package)),False,False,0)
         self.frame_list=Gtk.ListBox();self.frame_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         frame_scroll=scrolled(self.frame_list);frame_scroll.set_min_content_height(100);p.pack_start(frame_scroll,True,True,0)
         p.pack_start(hbox(button("Move up",lambda:self.reactive_move(-1)),button("Move down",lambda:self.reactive_move(1)),button("Remove frame",self.reactive_remove),button("Clear frames",self.reactive_clear)),False,False,0)
@@ -517,7 +533,7 @@ class PointDrop(Gtk.Window):
         preview.connect("button-press-event",lambda _,e:self.reactive_preview_press(e))
         preview.connect("button-release-event",lambda _,e:self.reactive_preview_release(e))
         p.pack_start(hbox(vbox(label("Released (0)"),self.reactive_idle_image),vbox(label("Held (1)"),self.reactive_held_image),vbox(label("Live preview"),self.reactive_image),preview),False,False,0)
-        p.pack_start(hbox(button("Enable reactive pointer",self.reactive_enable),button("Stop reactive",self.reactive_stop),button("Export active animation",self.reactive_export)),False,False,0)
+        p.pack_start(hbox(button("Enable reactive pointer",self.reactive_enable),button("Stop reactive",self.reactive_stop),button("Export native",self.reactive_export)),False,False,0)
         self.reactive_status=label("Idle");self.reactive_status.set_line_wrap(True);p.pack_start(self.reactive_status,False,False,0)
         self.reactive_populating=False
     def update_role_summary(self):
@@ -639,6 +655,11 @@ class PointDrop(Gtk.Window):
         self.attempt(work)
     def reactive_stop(self):
         self.attempt(lambda:(self.reactive_ctl.stop(),self.update_frames()))
+    def export_reactive_package(self):
+        def work():
+            path=self.choose("Export portable animation",True,"reactive.pdropanime")
+            if path:export_animation(self.reactive_project,self.lib,with_suffix(path,".pdropanime"))
+        self.attempt(work)
     def reactive_export(self):
         def work():
             _,frames=self.reactive_project.render(self.lib)
@@ -658,7 +679,7 @@ class PointDrop(Gtk.Window):
         p.pack_start(button("Restore original cursor",self.restore),False,False,0)
         p.pack_start(label("Local collection: "+str(self.lib.path)),False,False,0)
         p.pack_start(label("No network connections or accounts required."),False,False,0)
-        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.4.1"),False,False,0)
+        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.5.0"),False,False,0)
 
 def main():
     win=PointDrop();win.show_all()

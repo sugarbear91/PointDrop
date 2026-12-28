@@ -1,8 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-pointdrop">
-    <comment>Point Drop cursor collection</comment>
+    <comment>Point Drop individual cursor</comment>
     <icon name="application-x-pointdrop"/>
     <glob pattern="*.pdrop" weight="90"/>
+  </mime-type>
+  <mime-type type="application/x-pointdropset">
+    <comment>Point Drop cursor set</comment>
+    <icon name="application-x-pointdropset"/>
+    <glob pattern="*.pdropset" weight="90"/>
+  </mime-type>
+  <mime-type type="application/x-pointdropanime">
+    <comment>Point Drop reactive animation</comment>
+    <icon name="application-x-pointdropanime"/>
+    <glob pattern="*.pdropanime" weight="90"/>
   </mime-type>
 </mime-info>

@@ -196,8 +196,9 @@ class Library:
         else: raise ValueError("Unknown cursor")
         self.save()
     def export(self,path,keys=None):
+        kind="set" if keys is None else "cursor" if len(keys)==1 else "set"
         keys=list(self.data["items"]) if keys is None else list(keys)
-        manifest={"format":"pointdrop-1","items":{k:self.data["items"][k] for k in keys},"roles":{r:k for r,k in self.data["roles"].items() if k in keys}}
+        manifest={"format":"pointdrop-1","kind":kind,"items":{k:self.data["items"][k] for k in keys},"roles":{r:k for r,k in self.data["roles"].items() if k in keys}}
         with zipfile.ZipFile(path,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("manifest.json",json.dumps(manifest))
             for k in keys:
@@ -208,7 +209,8 @@ class Library:
         with zipfile.ZipFile(path) as z:
             if len(z.infolist())>1001 or sum(i.file_size for i in z.infolist())>100_000_000: raise ValueError("Package exceeds size limit.")
             manifest=json.loads(z.read("manifest.json"))
-            if manifest.get("format")!="pointdrop-1": raise ValueError("Not a Point Drop package.")
+            if manifest.get("format")!="pointdrop-1": raise ValueError("Not a Point Drop cursor or set package.")
+            if manifest.get("kind")=="cursor" and len(manifest["items"])!=1:raise ValueError("Invalid single-cursor package.")
             # Validate entire archive before changing the local collection.
             staged=[]
             for key,meta in manifest["items"].items():

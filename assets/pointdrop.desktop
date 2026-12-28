@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Point Drop
+Comment=Create and manage custom mouse cursors
+Exec=pointdrop %f
+Icon=pointdrop
+MimeType=application/x-pointdrop;application/x-pointdropset;application/x-pointdropanime;
+Type=Application
+Terminal=false
+Categories=Graphics;Utility;
