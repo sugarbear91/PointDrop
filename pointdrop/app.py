@@ -4,18 +4,30 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk","3.0")
 gi.require_version("Gdk","3.0")
-from gi.repository import Gtk,Gdk,GdkPixbuf,GLib
+from gi.repository import Gtk,Gdk,GdkPixbuf,GLib,Pango
 from PIL import Image,ImageDraw,ImageEnhance
 from .core import Library, ROLES, load_image, canvas_image, suggest_hotspot, apply, encode_xcursor, map_hotspot, trim_transparency, polygon_cutout, EditHistory, erase_stroke, atomic_json, cleanup_generated_themes, refresh_system_cursors, xfce_get
 
 from .viewport import Viewport, image_point, brush_radius
 from .reactive import ReactiveProject, ReactiveController, MAX_FRAMES, MAX_SIZE, MAX_ROLES
 from .portable import PACKAGE_SUFFIXES, export_animation, import_animation, with_suffix
+from .appearance import style, install_appearance, set_dark, navigation_button
+from . import __version__
 
-def button(text,callback):
-    b=Gtk.Button(label=text); b.connect("clicked",lambda *_:callback()); return b
+def button(text,callback,primary=False):
+    b=style(Gtk.Button(label=text),"pd-action")
+    if primary:style(b,"pd-primary")
+    b.connect("clicked",lambda *_:callback()); return b
 def label(text):
     l=Gtk.Label(label=text); l.set_xalign(0); return l
+def heading(text):
+    return style(label(text),"pd-heading")
+def muted(text):
+    return style(label(text),"pd-muted")
+def preview_card(title,image):
+    box=style(vbox(label(title),image),"pd-preview")
+    box.set_spacing(4);box.set_border_width(4)
+    return box
 def pixbuf(im):
     # Avoid PNG encoding/decoding on every eraser stroke.
     rgba=im.convert("RGBA")
@@ -55,11 +67,27 @@ class Editor(Gtk.DrawingArea):
         self.view.fit();self.hover=None;self.queue_draw();self.app.update_zoom_label()
     def draw(self,_,cr):
         w,h=self.get_allocated_width(),self.get_allocated_height()
-        cr.set_source_rgb(.14,.15,.16);cr.paint()
+        dark=self.app.dark
+        cr.set_source_rgb(*((.10,.14,.12) if dark else (.90,.93,.90)));cr.paint()
         if self.app.source is None:
             self.geometry=None
-            cr.set_source_rgb(.7,.74,.77);cr.select_font_face("Sans");cr.set_font_size(17)
-            text="Drop an image here";e=cr.text_extents(text);cr.move_to((w-e.width)/2,h/2);cr.show_text(text);return
+            border=(.35,.49,.39) if dark else (.54,.69,.56)
+            foreground=(.80,.88,.81) if dark else (.25,.37,.28)
+            accent=(.57,.79,.62) if dark else (.21,.45,.28)
+            cr.set_source_rgb(*border);cr.set_line_width(1.3);cr.set_dash([6,5])
+            inset=12;cr.rectangle(inset+.5,inset+.5,max(0,w-2*inset-1),max(0,h-2*inset-1));cr.stroke();cr.set_dash([])
+            center=w/2;baseline=h/2+(22 if h>=165 else 0)
+            if h>=165:
+                cy=h/2-29;cr.set_source_rgb(*accent);cr.set_line_width(2)
+                cr.move_to(center,cy-17);cr.line_to(center,cy+10)
+                cr.move_to(center-9,cy+1);cr.line_to(center,cy+10);cr.line_to(center+9,cy+1)
+                cr.move_to(center-17,cy+12);cr.line_to(center-17,cy+19);cr.line_to(center+17,cy+19);cr.line_to(center+17,cy+12);cr.stroke()
+            cr.set_source_rgb(*foreground);cr.select_font_face("Sans");cr.set_font_size(17)
+            text="Drop an image here";e=cr.text_extents(text);cr.move_to(center-e.width/2,baseline);cr.show_text(text)
+            if h>=120:
+                cr.set_font_size(12);text="or choose Browse or Paste image";e=cr.text_extents(text)
+                cr.move_to(center-e.width/2,baseline+22);cr.show_text(text)
+            return
         if self.render_cache is None:
             # Cache only the master-resolution pixbuf, not an enlarged bitmap.
             self.render_cache=pixbuf(self.app.editor_image())
@@ -172,16 +200,30 @@ class PointDrop(Gtk.Window):
         if not isinstance(self.ui_prefs,dict):self.ui_prefs={}
         icon=Path(__file__).with_name("icons")/"pointdrop.png"
         if icon.is_file():self.set_icon_from_file(str(icon))
-        Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme",True)
+        self.appearance_provider=install_appearance(self)
+        set_dark(self,True)
         outer=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=0);self.add(outer)
-        side=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8);side.set_size_request(155,-1);side.set_border_width(12);outer.pack_start(side,False,False,0)
-        brand=label("↖  Point Drop");brand.set_markup("<big><b>↖  Point Drop</b></big>");side.pack_start(brand,False,False,10)
+        sidebar=style(Gtk.Box(orientation=Gtk.Orientation.VERTICAL),"pd-sidebar")
+        side=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6);side.set_size_request(155,-1);side.set_border_width(10)
+        sidebar.pack_start(side,True,True,0);outer.pack_start(sidebar,False,False,0)
+        brand=Gtk.Box(spacing=8)
+        if icon.is_file():brand.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(icon),30,30,True)),False,False,0)
+        brand.pack_start(style(label("Point Drop"),"pd-brand"),True,True,0)
+        side.pack_start(brand,False,False,12)
         self.stack=Gtk.Stack();self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE);self.stack.set_transition_duration(120);outer.pack_start(self.stack,True,True,0)
-        for name,title in [("create","Create"),("library","My cursors"),("roles","Cursor roles"),("reactive","Reactive"),("settings","Settings")]:
-            side.pack_start(button(title,lambda n=name:self.navigate(n)),False,False,0)
-        side.pack_end(label("Offline · Linux\nv0.5.0"),False,False,0)
+        self.nav_buttons={}
+        for name,title,nav_icon in [("create","Create","document-new-symbolic"),("library","My cursors","folder-symbolic"),("roles","Cursor roles","input-mouse-symbolic"),("reactive","Reactive","media-playback-start-symbolic"),("settings","Settings","preferences-system-symbolic")]:
+            nav=navigation_button(title,nav_icon,lambda n=name:self.navigate(n));self.nav_buttons[name]=nav
+            side.pack_start(nav,False,False,0)
+        side.pack_end(muted("Offline · Linux\nv"+__version__),False,False,6)
         for n in ["create","library","roles","reactive","settings"]:
-            page=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);page.set_border_width(18);self.stack.add_named(page,n);setattr(self,n+"_page",page)
+            page=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);page.set_border_width(16)
+            # Scroll the longer reactive/settings layouts rather than increase
+            # the entire application's minimum size on small laptop displays.
+            if n in ("reactive","settings"):
+                shell=scrolled(page);shell.set_min_content_height(120);self.stack.add_named(shell,n)
+            else:self.stack.add_named(page,n)
+            setattr(self,n+"_page",page)
         self.build_create();self.build_library();self.build_roles();self.build_reactive();self.build_settings();self.navigate("create")
     def message(self,msg,error=False):
         d=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.ERROR if error else Gtk.MessageType.INFO,buttons=Gtk.ButtonsType.OK,text=str(msg));d.run();d.destroy()
@@ -199,6 +241,10 @@ class PointDrop(Gtk.Window):
         if n=="library":self.update_library()
         if n=="roles":self.update_roles()
         self.stack.set_visible_child_name(n)
+        for name,nav in self.nav_buttons.items():
+            context=nav.get_style_context()
+            if name==n:context.add_class("pd-current")
+            else:context.remove_class("pd-current")
     def on_destroy(self,*_):
         if self.reactive_timer is not None:GLib.source_remove(self.reactive_timer);self.reactive_timer=None
         try:
@@ -208,11 +254,11 @@ class PointDrop(Gtk.Window):
         self.history.close();Gtk.main_quit()
     def build_create(self):
         p=self.create_page
-        self.edit_title=label("Create a new cursor")
-        heading=Gtk.Box(spacing=8);heading.pack_start(self.edit_title,True,True,0);self.zoom_label=label("100%");heading.pack_start(self.zoom_label,False,False,0);heading.pack_start(button("Fit view",lambda:self.editor.fit()),False,False,0);heading.pack_start(button("New cursor",self.new_cursor),False,False,0);p.pack_start(heading,False,False,0)
+        self.edit_title=heading("Create a new cursor");self.edit_title.set_ellipsize(Pango.EllipsizeMode.END)
+        head=Gtk.Box(spacing=8);head.pack_start(self.edit_title,True,True,0);self.zoom_label=muted("100%");head.pack_start(self.zoom_label,False,False,0);head.pack_start(button("Fit view",lambda:self.editor.fit()),False,False,0);head.pack_start(button("New cursor",self.new_cursor),False,False,0);p.pack_start(head,False,False,0)
         self.editor=Editor(self);self.editor.drag_dest_set(Gtk.DestDefaults.ALL,[Gtk.TargetEntry.new("text/uri-list",0,0)],Gdk.DragAction.COPY)
         self.editor.connect("drag-data-received",self.drop)
-        self.editor_split=Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+        self.editor_split=style(Gtk.Paned(orientation=Gtk.Orientation.VERTICAL),"pd-split")
         self.editor_split.set_wide_handle(True)
         self.editor_split.pack1(self.editor,resize=True,shrink=False)
         tools_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
@@ -229,7 +275,7 @@ class PointDrop(Gtk.Window):
         self.mode=Gtk.ComboBoxText()
         for mode in ("Click point","Crop","Erase","Outline subject"):self.mode.append_text(mode)
         self.mode.set_active(0);self.mode.connect("changed",lambda *_:self.mode_changed())
-        self.status=label("Choose or drop a local image to begin.")
+        self.status=muted("Choose or drop a local image to begin.");self.status.set_line_wrap(True)
         self.undo_button=button("Undo (0)",self.undo);self.undo_button.set_sensitive(False)
         p.pack_start(hbox(button("Browse",self.browse),button("Paste image",self.paste),self.undo_button,button("Rotate",self.rotate),button("Enhance",self.enhance)),False,False,0)
         p.pack_start(hbox(label("Size"),self.size,label("Tool"),self.mode,button("Auto click point",lambda:self.refresh()),button("Trim",self.trim)),False,False,0)
@@ -243,14 +289,14 @@ class PointDrop(Gtk.Window):
         self.cancel_outline=button("Clear outline",self.clear_outline)
         self.outline_row=hbox(self.outline_button,self.cancel_outline)
         p.pack_start(self.outline_row,False,False,0)
-        self.help_text=label("Click the desired hotspot on the full-resolution image.")
+        self.help_text=muted("Click the desired hotspot on the full-resolution image.")
         self.help_text.set_line_wrap(True);p.pack_start(self.help_text,False,False,0)
-        self.save_button=button("Save cursor",self.save_cursor)
+        self.save_button=button("Save cursor",self.save_cursor,primary=True)
         self.copy_button=button("Save as copy",lambda:self.save_cursor(True));self.copy_button.set_sensitive(False)
         row=Gtk.Box(spacing=8);row.pack_start(self.name,True,True,0);row.pack_start(self.save_button,False,False,0);row.pack_start(self.copy_button,False,False,0);row.pack_start(button("Export Xcursor",self.export_xcursor),False,False,0);p.pack_start(row,False,False,0)
         p.pack_start(self.status,False,False,0)
         self.preview=Gtk.Image();self.preview.set_size_request(96,96)
-        self.preview_title=label("Actual-size preview")
+        self.preview_title=muted("Actual-size preview")
         self.detail=Gtk.CheckButton(label="Small cursor detail");self.detail.set_active(True);self.detail.connect("toggled",lambda *_:self.refresh(False))
         p.pack_start(hbox(self.preview_title,self.preview,self.detail),False,False,0)
         # no_show_all stops hidden tool-specific controls being revealed by Window.show_all.
@@ -378,13 +424,12 @@ class PointDrop(Gtk.Window):
             if p:Path(p).write_bytes(encode_xcursor([(im,self.hotspot,0)]))
         self.attempt(work)
     def build_library(self):
-        p=self.library_page;p.pack_start(label("My cursors"),False,False,0)
-        self.listbox=Gtk.ListBox();self.listbox.set_selection_mode(Gtk.SelectionMode.NONE);p.pack_start(scrolled(self.listbox),True,True,0)
+        p=self.library_page;p.pack_start(heading("My cursors"),False,False,0)
+        self.listbox=style(Gtk.ListBox(),"pd-list");self.listbox.set_selection_mode(Gtk.SelectionMode.NONE);p.pack_start(scrolled(self.listbox),True,True,0)
         self.favorites=Gtk.CheckButton(label="Favorites only");self.favorites.connect("toggled",lambda *_:self.update_library())
         p.pack_start(hbox(self.favorites,button("Import package",self.import_pack),button("Export set",self.export_pack)),False,False,0)
         zone=Gtk.EventBox();zone.set_size_request(-1,76)
-        frame=Gtk.Frame();zone.add(frame)
-        content=Gtk.Box(spacing=12);content.set_border_width(12);frame.add(content)
+        content=style(Gtk.Box(spacing=12),"pd-drop");content.set_border_width(10);zone.add(content)
         icon=Path(__file__).with_name("icons")/"application-x-pointdrop.png"
         if icon.exists():
             content.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(icon),48,48,True)),False,False,0)
@@ -396,8 +441,10 @@ class PointDrop(Gtk.Window):
         for row in self.listbox.get_children():self.listbox.remove(row)
         for key,meta in self.lib.data["items"].items():
             if self.favorites.get_active() and not meta["favorite"]:continue
-            im=self.lib.image(key);im.thumbnail((48,48));preview=Gtk.Image.new_from_pixbuf(pixbuf(im));row=Gtk.Box(spacing=8);row.set_border_width(6);row.pack_start(preview,False,False,0)
-            row.pack_start(label(f"{meta['name']}\n{meta['size']} px · rev {meta.get('revision',1)}"),True,True,0)
+            im=self.lib.image(key);im.thumbnail((48,48));preview=Gtk.Image.new_from_pixbuf(pixbuf(im));row=style(Gtk.Box(spacing=6),"pd-card");row.set_border_width(4);row.pack_start(preview,False,False,4)
+            name_label=label(meta["name"]);name_label.set_ellipsize(Pango.EllipsizeMode.END);name_label.set_tooltip_text(meta["name"])
+            info=vbox(name_label,muted(f"{meta['size']} px · rev {meta.get('revision',1)}"));info.set_spacing(3)
+            row.pack_start(info,True,True,0)
             row.pack_start(button("★" if meta["favorite"] else "☆",lambda k=key:self.favorite(k)),False,False,0)
             for title,fn in [("Edit",self.edit),("Rename",self.rename),("Duplicate",self.duplicate),("Export",self.export_one),("Delete",self.delete)]:
                 row.pack_start(button(title,lambda k=key,f=fn:self.attempt(lambda:f(k))),False,False,0)
@@ -465,15 +512,16 @@ class PointDrop(Gtk.Window):
         p=self.choose("Export cursor package",True,"cursor.pdrop")
         if p:self.lib.export(with_suffix(p,".pdrop"),[key])
     def build_roles(self):
-        p=self.roles_page;p.pack_start(label("Cursor roles — choose an image for each system cursor"),False,False,0)
+        p=self.roles_page;p.pack_start(heading("Cursor roles"),False,False,0)
+        p.pack_start(muted("Choose an image for each system cursor."),False,False,0)
         self.roles_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6);p.pack_start(scrolled(self.roles_box),True,True,0)
-        p.pack_start(hbox(button("Apply checked roles",self.activate),button("Restore original",self.restore),button("Quick panel",self.quick_panel)),False,False,0)
-        self.role_status=label("Changes may require reopening applications or signing out and in.");p.pack_start(self.role_status,False,False,0)
+        p.pack_start(hbox(button("Apply checked roles",self.activate,primary=True),button("Restore original",self.restore),button("Quick panel",self.quick_panel)),False,False,0)
+        self.role_status=muted("Changes may require reopening applications or signing out and in.");self.role_status.set_line_wrap(True);p.pack_start(self.role_status,False,False,0)
     def update_roles(self):
         for child in self.roles_box.get_children():self.roles_box.remove(child)
         self.checks={};self.combos={}
         for role in ROLES:
-            row=Gtk.Box(spacing=10);check=Gtk.CheckButton(label=role);check.set_size_request(165,-1);combo=Gtk.ComboBoxText();combo.append("","System default")
+            row=style(Gtk.Box(spacing=10),"pd-card");row.set_border_width(4);check=Gtk.CheckButton(label=role);check.set_size_request(165,-1);combo=Gtk.ComboBoxText();combo.append("","System default")
             for key,meta in self.lib.data["items"].items():combo.append(key,f"{meta['name']} · {meta['size']} px · rev {meta.get('revision',1)}")
             current=self.lib.data["roles"].get(role,"");combo.set_active_id(current);check.set_active(bool(current) and bool(self.lib.data.get("active")) and role in self.lib.data.get("enabled",[]));self.checks[role]=check;self.combos[role]=combo
             combo.connect("changed",lambda c,r=role,ch=check:(self.lib.assign(r,c.get_active_id() or None),ch.set_active(bool(c.get_active_id()))))
@@ -502,18 +550,18 @@ class PointDrop(Gtk.Window):
         self.attempt(lambda:self.message(f"Removed {cleanup_generated_themes(xfce_get())} unused Point Drop themes. Saved cursors were not touched."))
     def build_reactive(self):
         p=self.reactive_page
-        p.pack_start(label("Reactive pointer (X11)"),False,False,0)
-        desc=label("Choose the released cursor (0), then set the held cursor (1). The held image appears only while the left button is down.")
+        p.pack_start(heading("Reactive pointer"),False,False,0)
+        desc=muted("Choose the released cursor (0), then set the held cursor (1). The held image appears only while the left button is down.")
         desc.set_line_wrap(True);p.pack_start(desc,False,False,0)
         self.reactive_role_checks={}
-        self.reactive_role_menu=Gtk.MenuButton(label="Choose roles")
+        self.reactive_role_menu=style(Gtk.MenuButton(label="Choose roles"),"pd-action")
         pop=Gtk.Popover.new(self.reactive_role_menu);role_grid=Gtk.Grid(column_spacing=12,row_spacing=4);role_grid.set_border_width(12);pop.add(role_grid)
         for i,role in enumerate(ROLES):
             check=Gtk.CheckButton(label=role);check.set_active(role in self.reactive_project.selected_roles())
             self.reactive_role_checks[role]=check;role_grid.attach(check,i%2,i//2,1,1)
             check.connect("toggled",self.reactive_roles_changed)
         role_grid.show_all();self.reactive_role_menu.set_popover(pop)
-        self.reactive_role_summary=label("");self.reactive_role_summary.set_line_wrap(True)
+        self.reactive_role_summary=muted("");self.reactive_role_summary.set_line_wrap(True)
         role_row=Gtk.Box(spacing=8);role_row.pack_start(self.reactive_role_menu,False,False,0);role_row.pack_start(self.reactive_role_summary,True,True,0);p.pack_start(role_row,False,False,0)
         self.update_role_summary()
         self.idle_combo=Gtk.ComboBoxText();self.idle_combo.connect("changed",lambda *_:self.reactive_idle_changed())
@@ -521,7 +569,7 @@ class PointDrop(Gtk.Window):
         row=Gtk.Box(spacing=8);row.pack_start(label("Released (0)"),False,False,0);row.pack_start(self.idle_combo,True,True,0);p.pack_start(row,False,False,0)
         row=Gtk.Box(spacing=8);row.pack_start(label("Held (1)"),False,False,0);row.pack_start(self.frame_combo,True,True,0);row.pack_start(button("Set held cursor",self.reactive_set_pressed),False,False,0);p.pack_start(row,False,False,0)
         p.pack_start(hbox(button("Add frame",self.reactive_add),button("Import GIF",self.reactive_gif),button("Import package",self.import_pack),button("Export package",self.export_reactive_package)),False,False,0)
-        self.frame_list=Gtk.ListBox();self.frame_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.frame_list=style(Gtk.ListBox(),"pd-list");self.frame_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         frame_scroll=scrolled(self.frame_list);frame_scroll.set_min_content_height(100);p.pack_start(frame_scroll,True,True,0)
         p.pack_start(hbox(button("Move up",lambda:self.reactive_move(-1)),button("Move down",lambda:self.reactive_move(1)),button("Remove frame",self.reactive_remove),button("Clear frames",self.reactive_clear)),False,False,0)
         self.speed_scale=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,25,200,25);self.speed_scale.set_digits(0);self.speed_scale.set_value(self.reactive_project.data["speed"]);self.speed_scale.set_size_request(160,-1);self.speed_scale.connect("value-changed",lambda c:self.reactive_speed(c))
@@ -529,12 +577,12 @@ class PointDrop(Gtk.Window):
         self.reactive_idle_image=Gtk.Image();self.reactive_idle_image.set_size_request(96,96)
         self.reactive_held_image=Gtk.Image();self.reactive_held_image.set_size_request(96,96)
         self.reactive_image=Gtk.Image();self.reactive_image.set_size_request(96,96)
-        preview=Gtk.Button(label="Hold to preview")
+        preview=style(Gtk.Button(label="Hold to preview"),"pd-action")
         preview.connect("button-press-event",lambda _,e:self.reactive_preview_press(e))
         preview.connect("button-release-event",lambda _,e:self.reactive_preview_release(e))
-        p.pack_start(hbox(vbox(label("Released (0)"),self.reactive_idle_image),vbox(label("Held (1)"),self.reactive_held_image),vbox(label("Live preview"),self.reactive_image),preview),False,False,0)
-        p.pack_start(hbox(button("Enable reactive pointer",self.reactive_enable),button("Stop reactive",self.reactive_stop),button("Export native",self.reactive_export)),False,False,0)
-        self.reactive_status=label("Idle");self.reactive_status.set_line_wrap(True);p.pack_start(self.reactive_status,False,False,0)
+        p.pack_start(hbox(preview_card("Released (0)",self.reactive_idle_image),preview_card("Held (1)",self.reactive_held_image),preview_card("Live preview",self.reactive_image),preview),False,False,0)
+        p.pack_start(hbox(button("Enable reactive pointer",self.reactive_enable,primary=True),button("Stop reactive",self.reactive_stop),button("Export native",self.reactive_export)),False,False,0)
+        self.reactive_status=muted("Idle");self.reactive_status.set_line_wrap(True);p.pack_start(self.reactive_status,False,False,0)
         self.reactive_populating=False
     def update_role_summary(self):
         selected=self.reactive_project.selected_roles()
@@ -672,14 +720,18 @@ class PointDrop(Gtk.Window):
         box=vbox(label("Point Drop"),button("Open cursor roles",lambda:(self.navigate("roles"),self.present())),button("Restore original",self.restore));box.set_border_width(12);w.add(box)
         w.connect("destroy",lambda *_:setattr(self,"quick_window",None));self.quick_window=w;w.show_all()
     def build_settings(self):
-        p=self.settings_page;p.pack_start(label("Settings"),False,False,0)
-        ch=Gtk.CheckButton(label="Dark theme");ch.set_active(True);ch.connect("toggled",lambda c:Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme",c.get_active()));p.pack_start(ch,False,False,0)
+        p=self.settings_page;p.pack_start(heading("Settings"),False,False,0)
+        appearance=style(Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6),"pd-card");appearance.set_border_width(8)
+        ch=Gtk.CheckButton(label="Dark theme");ch.set_active(True);ch.connect("toggled",lambda c:self.change_appearance(c.get_active()));appearance.pack_start(ch,False,False,0)
+        p.pack_start(appearance,False,False,0)
         p.pack_start(button("Open quick panel",self.quick_panel),False,False,0)
         p.pack_start(button("Clean unused Point Drop themes",self.clean_themes),False,False,0)
         p.pack_start(button("Restore original cursor",self.restore),False,False,0)
-        p.pack_start(label("Local collection: "+str(self.lib.path)),False,False,0)
-        p.pack_start(label("No network connections or accounts required."),False,False,0)
-        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.5.0"),False,False,0)
+        location=muted("Local collection: "+str(self.lib.path));location.set_line_wrap(True);p.pack_start(location,False,False,0)
+        p.pack_start(muted("No network connections or accounts required."),False,False,0)
+        p.pack_start(muted("Linux Mint / XFCE X11 · Point Drop "+__version__),False,False,0)
+    def change_appearance(self,dark):
+        self.dark=bool(dark);set_dark(self,self.dark);self.editor.queue_draw()
 
 def main():
     win=PointDrop();win.show_all()
