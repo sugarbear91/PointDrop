@@ -4,6 +4,8 @@ Target: Linux Mint XFCE, X11, amd64; other platforms are separate projects.
 
 ## Development validation
 
+Build candidate assets from a clean Git checkout: `sh packaging/build-release.sh`. An existing destination is refused, and a failed build does not publish an output directory. The script needs zip/unzip, Git with full history, existing native/Python development dependencies and dpkg-deb. CI stores build artifacts for review rather than publishing automatically. Verify the BUILDINFO source commit and hashes before distributing. See [beta acceptance checklist](BETA-TEST-CHECKLIST.md).
+
 - Run all Python unit tests, including malformed imports, transaction failures, native-library decoding, simulated X11 state changes, and distribution diagnostics.
 - Build the C helper with stack protection, PIE and full RELRO. Inspect ELF symbol requirements and verify the helper self-test.
 - Build the Debian package and ZIP from tracked source plus the compiled helper. Check payload file lists for unexpected content, validate the desktop entry, and verify archive integrity.

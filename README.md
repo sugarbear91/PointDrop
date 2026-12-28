@@ -10,7 +10,7 @@
 - Optionally animate selected roles while the left mouse button is held (experimental X11 helper).
 - Export and share cursor packages without an account or internet connection.
 
-**Current version:** v0.8.0 development release. Windows 11 and macOS are planned, not supported today. The Linux public beta is pending clean-machine testing; the application runs offline once its dependencies are installed. GitHub release downloads will be added when distribution is ready.
+**Current development version:** v0.9.0 beta candidate. The existing [v0.8.0 prerelease](https://github.com/sugarbear91/PointDrop/releases/tag/v0.8.0) is available to authorized repository users. Windows 11 and macOS are planned, not supported today. Public beta remains pending clean-machine testing and maintainer approval. The application runs offline once its dependencies are installed.
 
 [Roadmap](ROADMAP.md) · [Report a bug](https://github.com/sugarbear91/PointDrop/issues) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
@@ -22,7 +22,7 @@ Stop reactive and close the previous Point Drop window. Download the amd64 .deb 
 
 ```sh
 cd ~/Downloads
-sudo apt install ./PointDrop-Linux-v0.8.0-amd64.deb && pointdrop
+sudo apt install ./PointDrop-Linux-v0.9.0-amd64.deb && pointdrop
 ```
 
 APT resolves missing dependencies from the configured Linux repositories; installation may require internet and administrator approval. The actual app runs as a normal user and requires no network after installation. On first launch the command migrates the old ZIP-generated launcher (retaining a backup) to avoid shadowing the new system package. It does not delete your collection or previous app files. The Debian package installs application files under /usr/lib/pointdrop; user data remains under the same XDG data location. This is not a self-contained offline installer for a fresh machine. The development package lifecycle was tested in an isolated dpkg root with dependency resolution bypassed only for that test; a real fresh Mint machine still needs validation.
@@ -38,12 +38,12 @@ pointdrop --doctor
 
 The version and doctor commands do not change cursor settings, start the background helper, or create a personal library. The doctor checks Python, Pillow, GTK/Cairo, the native helper, XFCE settings command and the current X11 session. When run in a terminal outside a desktop session, the three session checks may fail even when installation is correct. Use `pointdrop --check-install` for component checks only. ZIP users can use `sh launch.sh --doctor` in the extracted or installed folder. Run the application and restoration commands as the normal desktop user, never with sudo.
 
-For release integrity, download the matching SHA256SUMS text file alongside the desired installer and run `sha256sum --ignore-missing -c PointDrop-v0.8.0-SHA256SUMS.txt` from Downloads. A matching checksum detects corruption or mismatch with this manifest; it is not a digital signature or proof of publisher identity.
+For release integrity, download the matching SHA256SUMS text file alongside the desired installer and run `sha256sum --ignore-missing -c PointDrop-v0.9.0-SHA256SUMS.txt` from Downloads. A matching checksum detects corruption or mismatch with this manifest; it is not a digital signature or proof of publisher identity.
 
 ### ZIP / existing installation workflow
 
 1. Close Point Drop. If an earlier v0.3 engine is running, stop it first.
-2. Extract the ZIP, open the new PointDrop-0.8.0 folder in a terminal.
+2. Extract the ZIP, open the new PointDrop-0.9.0 folder in a terminal.
 3. Run:
 
 ```sh
@@ -152,6 +152,10 @@ The Debian package includes a file-integrity manifest for `dpkg --verify pointdr
 - Invalid saved library or reactive configuration metadata is reported, not silently reset. Missing thumbnails or animation images show an unavailable placeholder or empty preview. Back up the profile before attempting repairs; if corrupted configuration prevents restoration, select your original theme manually in XFCE Mouse and Touchpad.
 - XFCE theme-setting commands time out after five seconds rather than wait indefinitely. The cursor engine and portable formats remain unchanged.
 - Stop reactive and close older versions before upgrading; versions before 0.8 do not participate in locking. These safeguards are not a guarantee against filesystem damage or concurrent manual file changes.
+
+## Release build (v0.9.0)
+
+The single-command release build packages a clean, committed Git snapshot using `sh packaging/build-release.sh`. It builds the native helper, runs all tests and component diagnostics, creates the Debian package, ZIP, Git bundle and source-commit BUILDINFO, and verifies SHA-256 hashes. GitHub CI runs the same build and uploads candidate assets for authorized users; it does not automatically publish a release or change repository visibility. Untracked files are excluded, but review all tracked files before any public release. See the [desktop acceptance checklist](docs/BETA-TEST-CHECKLIST.md). No app behavior, portable format or runtime dependency change is included in this candidate.
 
 ## Tests and source
 87 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, portable animation round-trip/rollback and legacy file compatibility, GTK stylesheet parsing and both empty editor palettes, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
