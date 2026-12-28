@@ -1,86 +1,71 @@
-# Point Drop 0.2.0 — Linux Mint XFCE development release
+# Point Drop 0.2.1 — Linux Mint XFCE development release
 
 Drop it. Customize it. Point with it.
 
-Point Drop is a free, offline-first desktop cursor creator. This is the second development release, not a fully validated production release. The cursor engine has been tested with Linux's real libXcursor decoder; the visual interface imports successfully but has not been exercised in a live graphical XFCE session.
+Point Drop is an offline-first, free and open-source desktop cursor creator. This update addresses the v0.2 alpha tester's feedback: background removal is now deliberately manual, undo is no longer limited to eight edits, and editing a saved cursor no longer creates a duplicate.
 
-## Run on Linux Mint XFCE
+## Install / update
 
-1. Extract this ZIP into a folder.
-2. Open that folder in the file manager and choose **Open in Terminal**.
+1. Close Point Drop.
+2. Extract the ZIP, then open the new PointDrop-0.2.1 folder in a terminal.
 3. Run:
 
-   ```sh
-   sh install.sh
-   ```
+```sh
+sh install.sh && sh launch.sh
+```
 
-   If the installer reports missing components, install them once while connected:
+This updates the application launcher while keeping your existing cursor collection, favorites and role assignments in the same data directory. No extra dependencies are needed if v0.2 already ran. OpenCV is no longer used.
 
-   ```sh
-   sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil xfconf
-   sh install.sh
-   ```
+If installing for the first time and dependencies are missing:
 
-4. Open **Point Drop** from the applications menu. Alternatively, launch directly from the extracted directory with `sh launch.sh`.
+```sh
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil xfconf
+sh install.sh
+```
 
-The application itself makes no network connections. The optional initial dependency installation may need internet access unless the packages already exist locally. The source folder can be copied to another compatible computer; that computer needs the same dependencies.
+The dependency installation may require internet once. The application itself does not connect to the internet.
 
-## Use it
+## Create and edit
 
-- Drag a local image file onto the large editor, browse for a file, or paste an image from the clipboard.
-- Pick a size (16–256 px). The editor displays the master image, not a magnified 24-pixel cursor. The actual-size preview shows what a small cursor looks like. Click point maps your click to the real cursor pixel grid. Small cursor detail (enabled by default) applies mild sharpening after high-quality resampling.
-- Rotate, undo, crop, erase, or remove backgrounds using the tools below. Trim removes transparent margins so the subject fills more of the cursor.
-- Preview the cursor at the selected pixel size. Save it to My cursors or export the raw native Xcursor file.
-- In My cursors, favorite, rename, duplicate, delete, re-edit as a new cursor, or export individual cursors.
-- In Cursor roles, pick a saved cursor for each role, check the roles you want active, and press Apply checked roles. Unchecked roles inherit the original theme. Restore original reverts Point Drop's theme change.
-- A small floating Quick Panel opens Cursor roles and restores the original cursor settings.
-- Export collection writes a .pdrop ZIP-based package. Transfer it over USB or email as an ordinary file and use Import package on the destination. Imports merge copies and only fill empty role assignments.
+- Import an image using Browse, Paste image, or drag and drop. These actions begin a new cursor, as does New cursor.
+- Choose an output size, 16–256 px; the large editor retains high resolution. Small cursor detail applies mild sharpening if enabled.
+- **Click point:** select the hotspot. **Crop:** drag a rectangle. **Rotate/Enhance:** optional image changes.
+- **Outline subject:** click successive points around the object. The green line and dotted guide show the selection. Finish outline, right-click, or double-click to complete the polygon (at least three points). Undo removes the most recent unfinished point; Clear outline resets it. The cutout retains the subject with a slightly feathered edge and trims the transparent margin.
+- **Erase:** use the brush diameter slider (4–120 editor-screen pixels), and hover over the picture to see the brush's black-and-white ring. Drag to erase; each stroke is one undoable edit.
+- **Trim:** remove remaining transparent margins.
+- **Undo:** restores image edits using disk-backed snapshots. The undo button displays the available count. There is no fixed eight-edit limit. The current edit session still requires available disk space; importing, starting another cursor, or closing Point Drop clears its undo history. Undo does not independently step through hotspot or cursor size changes.
 
-## Limitations and safeguards
+Automatic background removal, color matching, tolerance controls and Smart select were removed following alpha testing. They created inconsistent results on mixed photographs. The outline and eraser are deterministic and work offline.
 
-- Static images only in this release; GIF import reads the first frame. Animation is scheduled.
-- Background removal is not a semantic AI model. Automatic removal is conservative and may decline mixed backgrounds. Use a manual outline or optional OpenCV smart selection for photos.
-- Large cursors up to 256 px can be generated; X11/compositor/hardware restrictions may affect apparent size or cause clipping at screen edges. The hotspot always remains a point within the generated image.
-- XFCE X11 is the initial target. Cursor theme changes may not refresh every open application until it is reopened or the desktop session restarts. Other desktops and Wayland have not been tested.
-- No changes to system files, no administrator privileges for cursor application, no network or sign-in. Theme files are placed under ~/.icons. Point Drop keeps the original theme name to allow restoring it. Older generated themes are retained for recovery; automatic cleanup is planned.
-- The floating quick panel is a basic window, not a persistent desktop widget or tray app yet.
-- Only a subset of common cursor aliases is covered. Applications can override system cursor settings.
-- The actual Mint version and X11/Wayland environment still need confirmation. Do not treat this as a final production package.
+## Saving and updating
 
-If the cursor does not revert, use XFCE Settings → Mouse and Touchpad → Theme, and select your preferred original theme.
+- **Save cursor** stores a new image. Point Drop keeps the high-resolution edited master as well as the actual cursor raster.
+- In My cursors, click Edit. The heading identifies the current saved cursor and revision. **Save changes** updates the same item, preserves its favorite flag and role assignments, and increments the revision number.
+- **Save as copy** deliberately adds a separate item with a distinct name. Duplicate names receive a number. The library displays the cursor size and revision.
+- Existing cursor themes are not automatically regenerated after a save. If the edited cursor is currently assigned, return to Cursor roles and apply the checked roles again.
+- Export collection and Import package transfer images, masters and role assignments with a .pdrop ZIP-based package. Export Xcursor writes a raw native Linux cursor file.
+- A v0.1 cursor saved without a high-resolution master cannot regain its original lost detail; import the original image instead.
 
-## Learning the code
+## Limitations
 
-| File | Purpose |
-| --- | --- |
-| pointdrop/core.py | Image transforms, Xcursor binary format, role aliases, theme integration, local JSON and portable packages |
-| pointdrop/app.py | GTK 3 desktop interface and user interaction |
-| tests/test_core.py | Native format decoding, image transformations, package round trip, role isolation and restore tests |
-| install.sh | Installs a user-level app launcher |
-| launch.sh | Runs the app |
-| ROADMAP.md | Agreed product scope and planned versions |
+- Static images only; GIF import reads the first frame.
+- The 24 × 24 cursor has only 576 output pixels, even though its editor can be high-resolution.
+- Linux Mint XFCE X11 is the target. Large cursor sizes can be limited by display hardware. Some applications need to be reopened or the desktop session restarted to see theme changes.
+- The floating quick panel is a small basic window.
+- Undo is for the current editing session. Normal exit removes temporary snapshots; unexpected crashes can leave temporary cache directories.
+- Alpha status: 16 automated tests passed, including 50-step undo, round eraser strokes, cursor update identity, rollback, native Xcursor decoding, backups, roles, hotspot and outline. The GUI imports successfully but has not been tested in a live desktop session in this environment. Verify the new brush ring and outline interactions on your laptop.
 
-This release uses GTK 3 instead of the earlier proposed Qt framework because GTK is natively available on Mint XFCE and allows drag-and-drop without an extra Python dependency. The engine is independent of GTK so another UI or OS adapter can be added later. The collection uses a local JSON manifest rather than SQLite for now, avoiding unnecessary complexity in a small app.
+## Code map
 
-Run the included tests from the extracted folder:
+- pointdrop/app.py — GTK 3 desktop application
+- pointdrop/core.py — image processing, undo storage, cursor library, encoder, XFCE integration
+- tests/test_core.py — automated tests
+- install.sh / launch.sh — user-level installation and startup
+
+Run the tests with:
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v
 ```
 
-13 tests passed during development, including native Xcursor decoding. The optional OpenCV test was skipped because OpenCV was not available. The GTK frontend imports successfully, and the original GTK reserved-field startup fix is included; live GUI testing is still needed.
-
-## Background tools in v0.2
-
-**Remove background** automatically detects a dominant, consistent edge color. It refuses to delete many complex backgrounds rather than risk erasing the subject.
-
-**Pick background**: select this tool and click a background color on the full-resolution image. Adjust Tolerance; by default only the connected region is erased. Enable All matching colors only for solid screens or graphics: it can also erase a similarly colored subject.
-
-**Outline subject**: click successive points around the cat, person or object, then press Finish outline. The software keeps the polygon, softly feathers the edge, and trims transparent margins. This works entirely offline and is the most controlled option for detailed photos.
-
-**Smart select**: optional offline OpenCV GrabCut. Install once with `sudo apt install python3-opencv` (may require internet for package installation). Select Smart select and drag a box around the subject leaving some background outside the box. It may still need manual correction; the optional engine was not available in our test environment.
-
-**Undo** reverses any destructive edit. Reload the original photo if a cursor was previously saved at a small size using v0.1; missing source detail cannot be recovered from it. New saves keep the high-resolution edited master for re-editing; exports include it.
-
-### Updating
-Close your old Point Drop window. Extract this release into its own folder and run `sh install.sh` then `sh launch.sh`. Existing local cursors and assignments are kept in the same data directory. Your previous original application folder remains unchanged. No extra dependency is required for the standard editor, color picking or outline selection.
+MIT license.

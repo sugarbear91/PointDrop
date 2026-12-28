@@ -1,5 +1,6 @@
 """Portable image processing and Xcursor encoding; no GUI imports."""
-import io, json, os, struct, subprocess, uuid, zipfile, shutil
+import io, json, os, struct, subprocess, uuid, zipfile, shutil, tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from PIL import Image, ImageOps, ImageEnhance, ImageChops, ImageDraw, ImageFilter
 from collections import deque
@@ -55,26 +56,6 @@ def trim_transparency(im):
     if not bounds: raise ValueError("Nothing remains. Undo the removal.")
     return im.crop(bounds)
 
-def color_mask(im, color, tolerance):
-    """Mask of pixels close to a selected RGB color."""
-    rgb=im.convert("RGB")
-    delta=ImageChops.difference(rgb,Image.new("RGB",rgb.size,tuple(color[:3])))
-    r,g,b=delta.split()
-    distance=ImageChops.lighter(ImageChops.lighter(r,g),b)
-    return distance.point(lambda x:255 if x<=tolerance else 0)
-
-def remove_selected_color(im, point, tolerance=30, all_matches=False):
-    out=im.convert("RGBA")
-    if out.getpixel(point)[3]==0: raise ValueError("Choose a visible background pixel.")
-    mask=color_mask(out,out.getpixel(point),tolerance)
-    if not all_matches:
-        # Flood fill only the connected region selected by the user.
-        ImageDraw.floodfill(mask,point,128)
-        mask=mask.point(lambda x:255 if x==128 else 0)
-    out.putalpha(ImageChops.multiply(out.getchannel("A"),ImageOps.invert(mask)))
-    if not out.getchannel("A").getbbox():raise ValueError("Selection would remove the entire image. Reduce tolerance.")
-    return out
-
 def polygon_cutout(im,points):
     """Keep the area inside a user-drawn outline; soften the edge slightly."""
     if len(points)<3: raise ValueError("Click at least three points around the subject.")
@@ -83,28 +64,6 @@ def polygon_cutout(im,points):
     ImageDraw.Draw(mask).polygon(points,fill=255)
     mask=mask.filter(ImageFilter.GaussianBlur(radius=.65))
     out.putalpha(ImageChops.multiply(out.getchannel("A"),mask))
-    return trim_transparency(out)
-
-def smart_cutout(im,box):
-    """Optional offline OpenCV GrabCut; user defines the foreground area."""
-    try:
-        import cv2
-        import numpy as np
-    except ImportError as e:
-        raise RuntimeError("Smart select needs python3-opencv. Use Outline subject instead, or install it once with sudo apt install python3-opencv.") from e
-    out=im.convert("RGBA")
-    w,h=out.size
-    x0,y0,x1,y1=box
-    x0=max(0,x0);y0=max(0,y0);x1=min(w,x1);y1=min(h,y1)
-    if x1-x0<3 or y1-y0<3 or (x0,y0,x1,y1)==(0,0,w,h):
-        raise ValueError("Draw a rectangle around the subject, leaving some background outside.")
-    rgb=np.array(out.convert("RGB"))
-    mask=np.zeros((h,w),np.uint8)
-    bg=np.zeros((1,65),np.float64);fg=np.zeros((1,65),np.float64)
-    cv2.grabCut(rgb,mask,(x0,y0,x1-x0,y1-y0),bg,fg,5,cv2.GC_INIT_WITH_RECT)
-    keep=np.where((mask==cv2.GC_FGD)|(mask==cv2.GC_PR_FGD),255,0).astype(np.uint8)
-    alpha=Image.fromarray(keep).filter(ImageFilter.GaussianBlur(radius=.65))
-    out.putalpha(ImageChops.multiply(out.getchannel("A"),alpha))
     return trim_transparency(out)
 
 def suggest_hotspot(im):
@@ -117,34 +76,6 @@ def suggest_hotspot(im):
             x=x0+s-(y-y0)
             if x<x1 and alpha.getpixel((x,y))>48: return x,y
     return x0,y0
-
-def remove_background(im,tolerance=25):
-    """Conservative automatic removal for consistent solid backgrounds.
-    Complex scenes are left unchanged rather than deleting the subject.
-    """
-    out=im.convert("RGBA")
-    w,h=out.size
-    # Sample the edge, so a dark corner is not automatically a background class.
-    step=max(1,max(w,h)//180)
-    coords=list(dict.fromkeys([(x,0) for x in range(0,w,step)]+[(x,h-1) for x in range(0,w,step)]+[(0,y) for y in range(0,h,step)]+[(w-1,y) for y in range(0,h,step)]))
-    samples=[(p,out.getpixel(p)) for p in coords if out.getpixel(p)[3]>128]
-    if not samples:raise ValueError("Image edges already have transparency. Use Pick background for remaining areas.")
-    # Find the most consistent edge color, require a strong majority.
-    colors=[c for _,c in samples]
-    match=lambda a,b:max(abs(a[j]-b[j]) for j in range(3))<=tolerance
-    candidates=colors[::max(1,len(colors)//48)]
-    best=max(candidates,key=lambda c:sum(match(c,p) for p in colors))
-    count=sum(match(best,c) for c in colors)
-    if count/len(colors)<.72:
-        raise ValueError("Mixed photo background detected. Use Outline subject or Smart select instead.")
-    mask=color_mask(out,best,tolerance)
-    # Flood each matching edge region only. Do not remove similar subject colors in the interior.
-    for x,y in coords:
-        if mask.getpixel((x,y))==255:ImageDraw.floodfill(mask,(x,y),128)
-    mask=mask.point(lambda x:255 if x==128 else 0)
-    out.putalpha(ImageChops.multiply(out.getchannel("A"),ImageOps.invert(mask)))
-    if not out.getchannel("A").getbbox():raise ValueError("Removal would erase the whole image. Use a lower tolerance.")
-    return out
 
 def encode_xcursor(frames):
     """Create native little-endian Xcursor bytes from (RGBA, hotspot, delay) frames."""
@@ -167,6 +98,48 @@ def atomic_json(path,obj):
     tmp.write_text(json.dumps(obj,indent=2),encoding="utf-8")
     tmp.replace(path)
 
+class EditHistory:
+    """Disk-backed per-image undo history; no fixed eight-edit limit."""
+    def __init__(self, cache=None):
+        root=Path(cache or Path(os.environ.get("XDG_CACHE_HOME",Path.home()/".cache"))/"pointdrop")
+        root.mkdir(parents=True,exist_ok=True)
+        self.temp=tempfile.TemporaryDirectory(prefix="undo-",dir=root)
+        self.path=Path(self.temp.name)
+        self.entries=[]
+    def __len__(self):return len(self.entries)
+    def push(self,image,hotspot,size):
+        path=self.path/(uuid.uuid4().hex+".png")
+        try:image.save(path,format="PNG",compress_level=1)
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
+        self.entries.append((path,tuple(hotspot),size))
+    def pop(self):
+        if not self.entries:return None
+        path,hotspot,size=self.entries[-1]
+        image=load_image(path)
+        path.unlink()
+        self.entries.pop()
+        return image,hotspot,size
+    def clear(self):
+        for path,_,_ in self.entries:path.unlink(missing_ok=True)
+        self.entries.clear()
+    def close(self):
+        self.temp.cleanup()
+        self.entries.clear()
+
+def erase_stroke(im,point,radius,previous=None):
+    """Erase a round, continuous stroke in master-image coordinates."""
+    draw=ImageDraw.Draw(im);r=max(1,int(radius))
+    def dab(p):
+        x,y=p;draw.ellipse((x-r,y-r,x+r,y+r),fill=(0,0,0,0))
+    if previous is not None:
+        draw.line([previous,point],fill=(0,0,0,0),width=2*r+1)
+        dab(previous)
+    dab(point)
+
+def utc_now():return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
 class Library:
     def __init__(self, path=DATA):
         self.path=Path(path); self.path.mkdir(parents=True,exist_ok=True)
@@ -175,11 +148,40 @@ class Library:
         self.db=self.path/"library.json"
         self.data=json.loads(self.db.read_text()) if self.db.exists() else {"items":{},"roles":{},"original":None,"active":None,"enabled":[]}
     def save(self): atomic_json(self.db,self.data)
-    def add(self,name,im,hotspot,master=None):
+    def unique_name(self,name,exclude=None):
+        base=(name.strip() or "Untitled")[:100]
+        taken={m["name"].casefold() for k,m in self.data["items"].items() if k!=exclude}
+        candidate=base;num=2
+        while candidate.casefold() in taken:
+            suffix=f" ({num})";candidate=base[:100-len(suffix)]+suffix;num+=1
+        return candidate
+    def add(self,name,im,hotspot,master=None,detail=True):
         key=uuid.uuid4().hex; im.save(self.images/(key+".png"))
         if master is not None:master.save(self.masters/(key+".png"))
-        self.data["items"][key]={"name":name.strip()[:100] or "Untitled","size":im.width,"hotspot":list(hotspot),"favorite":False}
+        self.data["items"][key]={"name":self.unique_name(name),"size":im.width,"hotspot":list(hotspot),"favorite":False,"revision":1,"updated":utc_now(),"detail":bool(detail)}
         self.save(); return key
+    def update(self,key,name,im,hotspot,master,detail=True):
+        """Replace an existing cursor in place; keep its identifiers and roles."""
+        meta=self.data["items"][key]
+        # Stage new PNGs before changing the current files.
+        final=(self.images/(key+".png"),self.masters/(key+".png"))
+        staged=tuple(p.with_suffix(".pending.png") for p in final)
+        backups={p:p.read_bytes() if p.exists() else None for p in final}
+        old_meta=meta.copy()
+        try:
+            im.save(staged[0]);master.save(staged[1])
+            for src,dst in zip(staged,final):src.replace(dst)
+            meta.update(name=self.unique_name(name,exclude=key),size=im.width,hotspot=list(hotspot),revision=int(meta.get("revision",1))+1,updated=utc_now(),detail=bool(detail))
+            self.save()
+        except Exception:
+            for dst,blob in backups.items():
+                if blob is None:dst.unlink(missing_ok=True)
+                else:dst.write_bytes(blob)
+            self.data["items"][key]=old_meta
+            raise
+        finally:
+            for tmp in staged:tmp.unlink(missing_ok=True)
+        return key
     def image(self,key): return load_image(self.images/(key+".png"))
     def master(self,key):
         path=self.masters/(key+".png")
@@ -221,7 +223,8 @@ class Library:
                 staged.append((key,meta,im,h,master))
             mapping={}
             for key,meta,im,h,master in staged:
-                new=self.add(meta["name"],im,h,master); mapping[key]=new
+                new=self.add(meta["name"],im,h,master,meta.get("detail",True)); mapping[key]=new
+                self.data["items"][new]["revision"]=max(1,meta.get("revision",1)) if type(meta.get("revision",1))==int else 1
                 self.data["items"][new]["favorite"]=bool(meta.get("favorite"))
             # Imported role assignments fill empty slots only.
             for role,key in manifest.get("roles",{}).items():

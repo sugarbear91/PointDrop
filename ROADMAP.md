@@ -18,6 +18,7 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 ## Release ladder
 - 0.1: First working source build, static editing, role assignment, native Xcursor output, collection portability. Validate on user's Linux Mint desktop.
 - 0.2: High-resolution editing, enhanced small-cursor rendering, conservative automatic color removal, color picker, manual outline cutout, optional OpenCV smart selection, master image preservation. Further live GUI feedback and persistent preferences planned.
+- 0.2.1: Alpha feedback update; remove unreliable automated/color-based background tools, retain improved manual outline, adjustable ring-preview eraser, disk-backed session undo, in-place cursor editing and explicit Save as copy. No new dependencies.
 - 0.3: Full theme export and import, broader role/alias coverage, animated GIF cursor support.
 - 0.4: Collection categories, improved floating quick switcher, package cleanup and robust update workflow.
 - 0.5: Portable Linux deployment including dependencies; optional enhanced background removal.

@@ -12,10 +12,6 @@ class Tests(unittest.TestCase):
     def tearDown(self):self.temp.cleanup()
     def test_hotspot(self): self.assertEqual(suggest_hotspot(self.im),(4,5))
     def test_resize(self): self.assertEqual(canvas_image(self.im,128).size,(128,128))
-    def test_background(self):
-        im=Image.new("RGBA",(20,20),"white");ImageDraw.Draw(im).rectangle((7,7,12,12),fill="black")
-        out=remove_background(im)
-        self.assertEqual(out.getpixel((0,0))[3],0);self.assertEqual(out.getpixel((10,10))[3],255)
     def test_pack(self):
         self.lib.assign("Normal",self.key);p=self.root/"backup.pdrop";self.lib.export(p)
         dest=Library(self.root/"imported");self.assertEqual(dest.import_pack(p),1)
@@ -60,19 +56,6 @@ class Tests(unittest.TestCase):
         self.assertEqual(small.size,(24,24));self.assertEqual(im.tobytes(),original)
         self.assertEqual(small.getchannel("A").tobytes(),canvas_image(im,24,False).getchannel("A").tobytes())
         self.assertGreater(sum(0<a<255 for a in small.getchannel("A").getdata()),0)
-    def test_pick_background(self):
-        im=Image.new("RGBA",(60,60),"white")
-        ImageDraw.Draw(im).rectangle((15,15,45,45),outline="black",width=4)
-        local=remove_selected_color(im,(0,0),15,False)
-        self.assertEqual(local.getpixel((30,30))[3],255)
-        all_matches=remove_selected_color(im,(0,0),15,True)
-        self.assertEqual(all_matches.getpixel((30,30))[3],0)
-        self.assertEqual(all_matches.getpixel((16,16))[3],255)
-    def test_mixed_background_rejected(self):
-        im=Image.new("RGBA",(40,40),"red")
-        ImageDraw.Draw(im).rectangle((20,0,39,39),fill="blue")
-        with self.assertRaisesRegex(ValueError,"Mixed photo"):
-            remove_background(im)
     def test_outline(self):
         im=Image.new("RGBA",(60,60),"white")
         ImageDraw.Draw(im).rectangle((10,10,49,49),fill="black")
@@ -87,12 +70,59 @@ class Tests(unittest.TestCase):
         dest=Library(self.root/"dest");dest.import_pack(p)
         k=next(iter(dest.data["items"]))
         self.assertEqual(dest.image(k).size,(24,24));self.assertEqual(dest.master(k).size,(400,250))
-    def test_optional_smart_cutout(self):
-        try:import cv2
-        except ImportError:self.skipTest("Optional OpenCV module not available")
+    def test_undo_50_steps(self):
+        history=EditHistory(self.root/"cache")
+        try:
+            im=Image.new("RGBA",(64,64),"white")
+            expected=[]
+            for i in range(50):
+                expected.append(im.tobytes());history.push(im,(4,5),48)
+                erase_stroke(im,(i+2,20),1)
+            self.assertEqual(len(history),50)
+            for original in reversed(expected):
+                restored,hot,size=history.pop()
+                self.assertEqual(restored.tobytes(),original)
+                self.assertEqual((hot,size),((4,5),48))
+            self.assertEqual(len(history),0);self.assertIsNone(history.pop())
+        finally:history.close()
+    def test_eraser_sizes_and_continuous_stroke(self):
         im=Image.new("RGBA",(100,100),"white")
-        ImageDraw.Draw(im).ellipse((30,30,69,69),fill="black")
-        out=smart_cutout(im,(20,20,80,80))
-        self.assertLess(out.width,90)
-        self.assertGreater(out.getpixel((out.width//2,out.height//2))[3],200)
+        erase_stroke(im,(50,50),3)
+        self.assertEqual(im.getpixel((53,50))[3],0)
+        self.assertEqual(im.getpixel((54,50))[3],255)
+        erase_stroke(im,(70,70),10,(20,70))
+        self.assertEqual(im.getpixel((45,70))[3],0)
+        self.assertEqual(im.getpixel((70,80))[3],0)
+        self.assertEqual(im.getpixel((70,81))[3],255)
+    def test_update_keeps_role_and_favorite(self):
+        self.lib.assign("Normal",self.key);self.lib.assign("Move",self.key)
+        self.lib.data["items"][self.key]["favorite"]=True
+        master=Image.new("RGBA",(300,180),"blue")
+        self.lib.update(self.key,"Edited",canvas_image(master,48),(3,7),master,False)
+        reopened=Library(self.root/"library")
+        self.assertEqual(len(reopened.data["items"]),1)
+        self.assertEqual(reopened.data["roles"],{"Normal":self.key,"Move":self.key})
+        m=reopened.data["items"][self.key]
+        self.assertEqual((m["name"],m["size"],m["revision"],m["hotspot"]),("Edited",48,2,[3,7]))
+        self.assertTrue(m["favorite"]);self.assertFalse(m["detail"])
+        self.assertEqual(reopened.master(self.key).size,(300,180))
+    def test_copy_name_distinction(self):
+        key2=self.lib.add("Example",self.im,(4,5))
+        key3=self.lib.add("example",self.im,(4,5))
+        self.assertEqual(self.lib.data["items"][key2]["name"],"Example (2)")
+        self.assertEqual(self.lib.data["items"][key3]["name"],"example (3)")
+        self.assertNotEqual(key2,self.key)
+    def test_update_failure_rolls_back(self):
+        before=self.lib.image(self.key).tobytes();meta=self.lib.data["items"][self.key].copy()
+        with patch.object(self.lib,"save",side_effect=OSError("test failure")):
+            with self.assertRaises(OSError):
+                self.lib.update(self.key,"changed",Image.new("RGBA",(32,32),"red"),(1,1),self.im)
+        self.assertEqual(self.lib.image(self.key).tobytes(),before)
+        self.assertEqual(self.lib.data["items"][self.key],meta)
+    def test_history_clears(self):
+        history=EditHistory(self.root/"cache")
+        path=history.path
+        history.push(self.im,(4,5),32)
+        history.clear();self.assertEqual(len(history),0);self.assertFalse(list(path.iterdir()))
+        history.close();self.assertFalse(path.exists())
 if __name__=="__main__":unittest.main()
