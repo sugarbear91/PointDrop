@@ -18,16 +18,36 @@ if [ -f pointdrop/pointdrop-reactive ]; then
 fi
 for source in pointdrop/*.py; do cp "$source" "$root/pointdrop/"; done
 cp launch.sh "$root/"
+mkdir -p "$root/pointdrop/icons"
+cp pointdrop/icons/*.png "$root/pointdrop/icons/"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+mkdir -p "$data/icons/hicolor/256x256/apps" "$data/icons/hicolor/256x256/mimetypes" "$data/mime/packages"
+cp pointdrop/icons/pointdrop.png "$data/icons/hicolor/256x256/apps/pointdrop.png"
+cp pointdrop/icons/application-x-pointdrop.png "$data/icons/hicolor/256x256/mimetypes/application-x-pointdrop.png"
+cp assets/pointdrop-mime.xml "$data/mime/packages/pointdrop.xml"
+if command -v update-mime-database >/dev/null; then
+  update-mime-database "$data/mime" || printf '%s\n' 'Could not refresh MIME database; collection importing still works inside Point Drop.'
+fi
 desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications/pointdrop.desktop"
 cat > "$desktop" <<EOF
 [Desktop Entry]
 Name=Point Drop
 Comment=Create and manage custom mouse cursors
-Exec="$root/launch.sh"
-Icon=input-mouse
+Exec="$root/launch.sh" %f
+Icon=pointdrop
+MimeType=application/x-pointdrop;
 Type=Application
 Terminal=false
 Categories=Graphics;Utility;
 EOF
 chmod +x "$root/launch.sh"
+if command -v update-desktop-database >/dev/null; then
+  update-desktop-database "$data/applications" || true
+fi
+if command -v xdg-mime >/dev/null; then
+  xdg-mime default pointdrop.desktop application/x-pointdrop || true
+fi
+if command -v gtk-update-icon-cache >/dev/null; then
+  gtk-update-icon-cache -f -t "$data/icons/hicolor" >/dev/null 2>&1 || true
+fi
 printf '%s\n' 'Installed Point Drop. Open it from your application menu.'

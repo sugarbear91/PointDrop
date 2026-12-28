@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-pointdrop">
+    <comment>Point Drop cursor collection</comment>
+    <icon name="application-x-pointdrop"/>
+    <glob pattern="*.pdrop" weight="90"/>
+  </mime-type>
+</mime-info>

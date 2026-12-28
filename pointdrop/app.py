@@ -1,15 +1,15 @@
 """Native GTK 3 desktop front end for Linux Mint/Xfce."""
-import io, os, sys
+import io, os, sys, json
 from pathlib import Path
 import gi
 gi.require_version("Gtk","3.0")
 gi.require_version("Gdk","3.0")
 from gi.repository import Gtk,Gdk,GdkPixbuf,GLib
 from PIL import Image,ImageDraw,ImageEnhance
-from .core import Library, ROLES, load_image, canvas_image, suggest_hotspot, apply, encode_xcursor, map_hotspot, trim_transparency, polygon_cutout, EditHistory, erase_stroke
+from .core import Library, ROLES, load_image, canvas_image, suggest_hotspot, apply, encode_xcursor, map_hotspot, trim_transparency, polygon_cutout, EditHistory, erase_stroke, atomic_json
 
 from .viewport import Viewport, image_point, brush_radius
-from .reactive import ReactiveProject, ReactiveController, MAX_FRAMES, MAX_SIZE
+from .reactive import ReactiveProject, ReactiveController, MAX_FRAMES, MAX_SIZE, MAX_ROLES
 
 def button(text,callback):
     b=Gtk.Button(label=text); b.connect("clicked",lambda *_:callback()); return b
@@ -33,7 +33,7 @@ def vbox(*widgets):
 
 class Editor(Gtk.DrawingArea):
     def __init__(self, app):
-        super().__init__();self.app=app;self.set_size_request(300,220)
+        super().__init__();self.app=app;self.set_size_request(300,120)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK|Gdk.EventMask.BUTTON_RELEASE_MASK|Gdk.EventMask.POINTER_MOTION_MASK|Gdk.EventMask.LEAVE_NOTIFY_MASK|Gdk.EventMask.SCROLL_MASK|Gdk.EventMask.SMOOTH_SCROLL_MASK)
         self.connect("draw",self.draw)
         self.connect("button-press-event",self.press)
@@ -165,6 +165,12 @@ class PointDrop(Gtk.Window):
         super().__init__(title="Point Drop"); self.set_default_size(980,680); self.set_size_request(760,600)
         self.connect("destroy",self.on_destroy)
         self.lib=Library();self.reactive_project=ReactiveProject(self.lib.path);self.reactive_ctl=ReactiveController(self.reactive_project);self.reactive_timer=None;self.reactive_preview_frames=[];self.reactive_preview_index=0;self.source=None;self.history=EditHistory();self.edit_key=None;self.hotspot=(0,0);self.last_size=48;self.quick_window=None;self.dark=True
+        self.ui_path=self.lib.path/"ui.json"
+        try:self.ui_prefs=json.loads(self.ui_path.read_text())
+        except (OSError,ValueError):self.ui_prefs={}
+        if not isinstance(self.ui_prefs,dict):self.ui_prefs={}
+        icon=Path(__file__).with_name("icons")/"pointdrop.png"
+        if icon.is_file():self.set_icon_from_file(str(icon))
         Gtk.Settings.get_default().set_property("gtk-application-prefer-dark-theme",True)
         outer=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL,spacing=0);self.add(outer)
         side=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8);side.set_size_request(155,-1);side.set_border_width(12);outer.pack_start(side,False,False,0)
@@ -172,7 +178,7 @@ class PointDrop(Gtk.Window):
         self.stack=Gtk.Stack();self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE);self.stack.set_transition_duration(120);outer.pack_start(self.stack,True,True,0)
         for name,title in [("create","Create"),("library","My cursors"),("roles","Cursor roles"),("reactive","Reactive"),("settings","Settings")]:
             side.pack_start(button(title,lambda n=name:self.navigate(n)),False,False,0)
-        side.pack_end(label("Offline · Linux\nv0.3.1"),False,False,0)
+        side.pack_end(label("Offline · Linux\nv0.4.0"),False,False,0)
         for n in ["create","library","roles","reactive","settings"]:
             page=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);page.set_border_width(18);self.stack.add_named(page,n);setattr(self,n+"_page",page)
         self.build_create();self.build_library();self.build_roles();self.build_reactive();self.build_settings();self.navigate("create")
@@ -194,13 +200,27 @@ class PointDrop(Gtk.Window):
         self.stack.set_visible_child_name(n)
     def on_destroy(self,*_):
         if self.reactive_timer is not None:GLib.source_remove(self.reactive_timer);self.reactive_timer=None
+        try:
+            self.ui_prefs["editor_split"]=self.editor_split.get_position()
+            atomic_json(self.ui_path,self.ui_prefs)
+        except OSError:pass
         self.history.close();Gtk.main_quit()
     def build_create(self):
         p=self.create_page
         self.edit_title=label("Create a new cursor")
         heading=Gtk.Box(spacing=8);heading.pack_start(self.edit_title,True,True,0);self.zoom_label=label("100%");heading.pack_start(self.zoom_label,False,False,0);heading.pack_start(button("Fit view",lambda:self.editor.fit()),False,False,0);heading.pack_start(button("New cursor",self.new_cursor),False,False,0);p.pack_start(heading,False,False,0)
         self.editor=Editor(self);self.editor.drag_dest_set(Gtk.DestDefaults.ALL,[Gtk.TargetEntry.new("text/uri-list",0,0)],Gdk.DragAction.COPY)
-        self.editor.connect("drag-data-received",self.drop);p.pack_start(self.editor,True,True,0)
+        self.editor.connect("drag-data-received",self.drop)
+        self.editor_split=Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+        self.editor_split.set_wide_handle(True)
+        self.editor_split.pack1(self.editor,resize=True,shrink=False)
+        tools_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
+        tools_scroll=scrolled(tools_box);tools_scroll.set_min_content_height(130)
+        self.editor_split.pack2(tools_scroll,resize=False,shrink=False)
+        p.pack_start(self.editor_split,True,True,0)
+        position=self.ui_prefs.get("editor_split",300)
+        self.editor_split.set_position(max(120,position) if type(position)==int else 300)
+        p=tools_box
         self.name=Gtk.Entry();self.name.set_placeholder_text("Cursor name")
         self.size=Gtk.ComboBoxText()
         for size in (16,24,32,48,64,96,128,192,256):self.size.append_text(str(size))
@@ -361,6 +381,16 @@ class PointDrop(Gtk.Window):
         self.listbox=Gtk.ListBox();self.listbox.set_selection_mode(Gtk.SelectionMode.NONE);p.pack_start(scrolled(self.listbox),True,True,0)
         self.favorites=Gtk.CheckButton(label="Favorites only");self.favorites.connect("toggled",lambda *_:self.update_library())
         p.pack_start(hbox(self.favorites,button("Import package",self.import_pack),button("Export collection",self.export_pack)),False,False,0)
+        zone=Gtk.EventBox();zone.set_size_request(-1,76)
+        frame=Gtk.Frame();zone.add(frame)
+        content=Gtk.Box(spacing=12);content.set_border_width(12);frame.add(content)
+        icon=Path(__file__).with_name("icons")/"application-x-pointdrop.png"
+        if icon.exists():
+            content.pack_start(Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(str(icon),48,48,True)),False,False,0)
+        content.pack_start(label("Drop a .pdrop collection here"),True,True,0)
+        content.pack_start(button("Browse packages",self.import_pack),False,False,0)
+        zone.drag_dest_set(Gtk.DestDefaults.ALL,[Gtk.TargetEntry.new("text/uri-list",0,0)],Gdk.DragAction.COPY)
+        zone.connect("drag-data-received",self.drop_package);p.pack_start(zone,False,False,0)
     def update_library(self):
         for row in self.listbox.get_children():self.listbox.remove(row)
         for key,meta in self.lib.data["items"].items():
@@ -396,13 +426,28 @@ class PointDrop(Gtk.Window):
             self.lib.delete(key);self.update_library()
     def import_pack(self):
         p=self.choose("Import Point Drop package")
-        if p:self.attempt(lambda:(self.message(f"Imported {self.lib.import_pack(p)} cursors."),self.update_library()))
+        if p:self.attempt(lambda:self.import_package_path(p))
+    def import_package_path(self,path):
+        path=Path(path)
+        if path.suffix.lower()!=".pdrop" or not path.is_file():raise ValueError("Choose a local .pdrop collection file.")
+        count=self.lib.import_pack(path)
+        self.navigate("library");self.message(f"Imported {count} cursors.")
+    def drop_package(self,_,context,x,y,data,info,time):
+        success=False
+        try:
+            uris=data.get_uris() or []
+            if len(uris)!=1:raise ValueError("Drop one .pdrop collection at a time.")
+            path,host=GLib.filename_from_uri(uris[0])
+            if host and host!="localhost":raise ValueError("Choose a local .pdrop file.")
+            self.import_package_path(path);success=True
+        except Exception as exc:self.message(exc,True)
+        Gtk.drag_finish(context,success,False,time)
     def export_pack(self):
         p=self.choose("Export collection",True,"pointdrop-collection.pdrop")
-        if p:self.attempt(lambda:self.lib.export(p))
+        if p:self.attempt(lambda:self.lib.export(p if p.lower().endswith(".pdrop") else p+".pdrop"))
     def export_one(self,key):
         p=self.choose("Export cursor package",True,"cursor.pdrop")
-        if p:self.lib.export(p,[key])
+        if p:self.lib.export(p if p.lower().endswith(".pdrop") else p+".pdrop",[key])
     def build_roles(self):
         p=self.roles_page;p.pack_start(label("Cursor roles — choose an image for each system cursor"),False,False,0)
         self.roles_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6);p.pack_start(scrolled(self.roles_box),True,True,0)
@@ -426,9 +471,20 @@ class PointDrop(Gtk.Window):
         self.attempt(lambda:(self.reactive_ctl.stop(),apply(self.lib,set()),self.update_roles(),self.message("Original cursor settings restored.")))
     def build_reactive(self):
         p=self.reactive_page
-        p.pack_start(label("Reactive pointer · normal cursor (X11)"),False,False,0)
+        p.pack_start(label("Reactive pointer (X11)"),False,False,0)
         desc=label("Choose the released cursor (0), then set the held cursor (1). The held image appears only while the left button is down.")
         desc.set_line_wrap(True);p.pack_start(desc,False,False,0)
+        self.reactive_role_checks={}
+        self.reactive_role_menu=Gtk.MenuButton(label="Choose roles")
+        pop=Gtk.Popover.new(self.reactive_role_menu);role_grid=Gtk.Grid(column_spacing=12,row_spacing=4);role_grid.set_border_width(12);pop.add(role_grid)
+        for i,role in enumerate(ROLES):
+            check=Gtk.CheckButton(label=role);check.set_active(role in self.reactive_project.selected_roles())
+            self.reactive_role_checks[role]=check;role_grid.attach(check,i%2,i//2,1,1)
+            check.connect("toggled",self.reactive_roles_changed)
+        role_grid.show_all();self.reactive_role_menu.set_popover(pop)
+        self.reactive_role_summary=label("");self.reactive_role_summary.set_line_wrap(True)
+        role_row=Gtk.Box(spacing=8);role_row.pack_start(self.reactive_role_menu,False,False,0);role_row.pack_start(self.reactive_role_summary,True,True,0);p.pack_start(role_row,False,False,0)
+        self.update_role_summary()
         self.idle_combo=Gtk.ComboBoxText();self.idle_combo.connect("changed",lambda *_:self.reactive_idle_changed())
         self.frame_combo=Gtk.ComboBoxText()
         row=Gtk.Box(spacing=8);row.pack_start(label("Released (0)"),False,False,0);row.pack_start(self.idle_combo,True,True,0);p.pack_start(row,False,False,0)
@@ -449,6 +505,20 @@ class PointDrop(Gtk.Window):
         p.pack_start(hbox(button("Enable reactive pointer",self.reactive_enable),button("Stop reactive",self.reactive_stop),button("Export active animation",self.reactive_export)),False,False,0)
         self.reactive_status=label("Idle");self.reactive_status.set_line_wrap(True);p.pack_start(self.reactive_status,False,False,0)
         self.reactive_populating=False
+    def update_role_summary(self):
+        selected=self.reactive_project.selected_roles()
+        self.reactive_role_summary.set_text("Shared pair: "+(", ".join(selected) or "No roles selected"))
+    def reactive_roles_changed(self,check):
+        if getattr(self,"reactive_role_changing",False):return
+        selected=[r for r,c in self.reactive_role_checks.items() if c.get_active()]
+        try:self.reactive_project.set_roles(selected)
+        except Exception as exc:
+            self.reactive_role_changing=True
+            try:
+                for r,c in self.reactive_role_checks.items():c.set_active(r in self.reactive_project.selected_roles())
+            finally:self.reactive_role_changing=False
+            self.message(exc,True)
+        self.update_role_summary()
     def update_reactive(self):
         self.reactive_populating=True
         try:
@@ -459,7 +529,7 @@ class PointDrop(Gtk.Window):
                 title=f"{meta['name']} · {meta['size']} px"
                 if meta["size"]<=MAX_SIZE:self.idle_combo.append(key,title)
                 self.frame_combo.append(key,title)
-            key=self.reactive_project.data.get("idle") or self.lib.data["roles"].get("Normal") or ""
+            key=self.reactive_project.data.get("idle") or self.lib.data["roles"].get(next(iter(self.reactive_project.selected_roles()),"Normal")) or ""
             if not self.idle_combo.set_active_id(key):self.idle_combo.set_active_id("")
             self.frame_combo.set_active_id("")
         finally:self.reactive_populating=False
@@ -545,10 +615,10 @@ class PointDrop(Gtk.Window):
         return False
     def reactive_enable(self):
         def work():
-            self.reactive_project.render(self.lib);self.reactive_ctl.probe();self.reactive_ctl.stop()
-            self.lib.assign("Normal",self.reactive_project.data["idle"])
+            self.reactive_project.render(self.lib);self.reactive_project.aliases();self.reactive_ctl.probe();self.reactive_ctl.stop()
+            roles=self.reactive_project.assign_idle(self.lib)
             enabled=set(self.lib.data.get("enabled",[])) if self.lib.data.get("active") else set()
-            apply(self.lib,enabled|{"Normal"})
+            apply(self.lib,enabled|roles)
             self.reactive_ctl.start(self.lib);self.update_frames()
             self.message("Reactive engine started. Hold the left button to animate; release to return to idle. Some applications may need reopening. Stop reactive before changing desktop themes externally.")
         self.attempt(work)
@@ -571,8 +641,14 @@ class PointDrop(Gtk.Window):
         p.pack_start(button("Open quick panel",self.quick_panel),False,False,0)
         p.pack_start(label("Local collection: "+str(self.lib.path)),False,False,0)
         p.pack_start(label("No network connections or accounts required."),False,False,0)
-        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.3.1"),False,False,0)
+        p.pack_start(label("Linux Mint / XFCE X11 · Point Drop 0.4.0"),False,False,0)
 
 def main():
-    win=PointDrop();win.show_all();Gtk.main()
+    win=PointDrop();win.show_all()
+    if len(sys.argv)>1:
+        path=sys.argv[1]
+        def open_package():
+            win.attempt(lambda:win.import_package_path(path));return False
+        GLib.idle_add(open_package)
+    Gtk.main()
 if __name__=="__main__":main()

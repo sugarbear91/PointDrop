@@ -5,6 +5,7 @@ from PIL import Image
 from .core import Library, ROLES, atomic_json, canvas_image, load_image, encode_xcursor, MAX_IMAGE_PIXELS
 
 MAX_FRAMES=32
+MAX_ROLES=4
 MAX_SIZE=96
 DEFAULT_DELAY=100
 
@@ -15,7 +16,32 @@ class ReactiveProject:
         self.assets=self.path/"frames";self.assets.mkdir(exist_ok=True)
         self.manifest=self.path/"project.json"
         self.data=json.loads(self.manifest.read_text()) if self.manifest.exists() else {"idle":None,"frames":[],"speed":100}
+        self.data.setdefault("roles",["Normal"])
     def save(self):atomic_json(self.manifest,self.data)
+    def selected_roles(self):
+        return tuple(self.data.get("roles",["Normal"]))
+    def set_roles(self,roles):
+        roles=list(dict.fromkeys(roles))
+        if any(r not in ROLES for r in roles):raise ValueError("Unknown cursor role.")
+        if len(roles)>MAX_ROLES:raise ValueError(f"Select up to {MAX_ROLES} reactive roles.")
+        old=self.data["roles"];self.data["roles"]=roles
+        try:self.save()
+        except Exception:self.data["roles"]=old;raise
+    def aliases(self):
+        roles=self.selected_roles()
+        if not roles:raise ValueError("Select at least one reactive role.")
+        if len(roles)>MAX_ROLES or any(r not in ROLES for r in roles):raise ValueError("Invalid reactive role selection.")
+        return tuple(dict.fromkeys(a for r in roles for a in ROLES[r]))
+    def assign_idle(self,lib):
+        self.aliases()
+        key=self.data.get("idle")
+        if key not in lib.data["items"]:raise ValueError("Choose a saved released cursor.")
+        old=lib.data["roles"].copy()
+        try:
+            for role in self.selected_roles():lib.data["roles"][role]=key
+            lib.save()
+        except Exception:lib.data["roles"]=old;raise
+        return set(self.selected_roles())
     def set_idle(self,key):
         self.data["idle"]=key;self.save()
     def set_speed(self,speed):
@@ -136,10 +162,11 @@ class ReactiveController:
         if self.process:self.process.poll()
         self.pidfile.unlink(missing_ok=True)
     def start(self,lib):
+        aliases=self.project.aliases()
         self.probe();self.stop()
         idle,active=self.project.write_native(lib)
         with open(self.log,"w") as log:
-            proc=subprocess.Popen([str(self.helper),"--run",str(idle),str(active),*ROLES["Normal"]],stdout=log,stderr=subprocess.STDOUT,start_new_session=True,close_fds=True)
+            proc=subprocess.Popen([str(self.helper),"--run",str(idle),str(active),*aliases],stdout=log,stderr=subprocess.STDOUT,start_new_session=True,close_fds=True)
         self.process=proc
         try:
             deadline=time.monotonic()+2.5

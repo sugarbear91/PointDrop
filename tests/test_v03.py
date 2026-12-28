@@ -123,6 +123,23 @@ class ReactiveTests(unittest.TestCase):
                               capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn("READY",result.stdout)
+    def test_roles_migrate_and_persist(self):
+        self.assertEqual(self.project.selected_roles(),("Normal",))
+        self.project.set_roles(["Link","Text","Link"])
+        reopened=ReactiveProject(self.root)
+        self.assertEqual(reopened.selected_roles(),("Link","Text"))
+        self.assertIn("hand2",reopened.aliases());self.assertIn("xterm",reopened.aliases())
+        self.assertNotIn("left_ptr",reopened.aliases())
+        other=self.lib.add("Other",Image.new("RGBA",(24,24),"green"),(0,0))
+        self.lib.assign("Normal",other)
+        self.assertEqual(reopened.assign_idle(self.lib),{"Link","Text"})
+        self.assertEqual(self.lib.data["roles"]["Normal"],other)
+        self.assertEqual(self.lib.data["roles"]["Link"],self.key)
+    def test_invalid_roles(self):
+        with self.assertRaises(ValueError):self.project.set_roles(["Unknown"])
+        with self.assertRaises(ValueError):self.project.set_roles(["Normal","Link","Text","Move","Busy"])
+        self.project.set_roles([])
+        with self.assertRaises(ValueError):self.project.aliases()
     def test_native_helper_state(self):
         helper=Path(__file__).resolve().parents[1]/"pointdrop"/"pointdrop-reactive"
         if not helper.is_file():self.skipTest("build native helper first")

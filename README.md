@@ -1,11 +1,11 @@
-# Point Drop 0.3.1 — Linux Mint XFCE development release
+# Point Drop 0.4.0 — Linux Mint XFCE development release
 
-Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. The previously validated v0.2.1 remains a separate release.
+Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. v0.3.1 fixes a likely named-cursor replacement bug by using fresh native cursor resources for each transition and forcing idle at startup and shutdown. It adds explicit released and held previews. v0.4.0 adds shared reactive role selection (up to four roles), cursor-change repair for recognized X11 cursor names, an adjustable editor divider, original icons and .pdrop import integration. The previously validated v0.2.1 remains a separate release.
 
 ## Install / update
 
 1. Close Point Drop. If an earlier v0.3 engine is running, stop it first.
-2. Extract the ZIP, open the new PointDrop-0.3.1 folder in a terminal.
+2. Extract the ZIP, open the new PointDrop-0.4.0 folder in a terminal.
 3. Run:
 
 ```sh
@@ -26,6 +26,7 @@ Initial dependency installation may require internet. Point Drop itself is offli
 ## Precision editing
 
 - Import an image using Browse, Paste image, or drag and drop. New cursor starts a fresh edit.
+- Drag the horizontal divider to resize the workspace; editing controls below can scroll. The divider position is saved when closing the app.
 - **Ctrl + scroll:** zoom into/out of the image around the pointer, from fit view up to 12×. The saved source and cursor dimensions do not change.
 - **Middle mouse drag:** pan the enlarged view. **Fit view:** reset zoom and pan.
 - **Right-click inside the editor:** undo the previous alteration. In an unfinished outline, undo the most recent point instead. Right-click is not a global hotkey.
@@ -35,19 +36,19 @@ Initial dependency installation may require internet. Point Drop itself is offli
 - **Crop, Rotate, Enhance, Trim:** existing tools. Output sizes remain 16–256 px.
 - Undo uses disk-backed history; new imports, starting another cursor or closing the app clears the history. The size dropdown is still independent of Undo.
 
-## Reactive normal pointer (experimental)
+## Reactive cursor roles (experimental)
 1. Create and save an idle cursor at 96 px or smaller.
 2. Create and save one or more active-frame cursors, or prepare a GIF.
-3. Open **Reactive** in the sidebar. Choose the idle cursor in **Released (0)**.
+3. Open **Reactive** in the sidebar. Click **Choose roles** and check up to four roles; Normal is selected by default. Choose the idle cursor in **Released (0)**.
 4. Choose the desired held image in **Held (1)** and click **Set held cursor**. This replaces any previous frame sequence. For optional multi-frame animation, use Add animation frame or Import GIF. Reorder or remove frames as needed.
 5. Hold **Hold to preview** with the left mouse button to test; release to return to idle.
-6. Click **Enable reactive pointer**. This assigns the selected idle image to Normal, retains previously enabled roles if a Point Drop theme is active, and starts the native helper.
+6. Click **Enable reactive pointer**. This assigns the selected idle image to each checked role, retains previously enabled static roles if a Point Drop theme is active, and starts one native helper. Selected roles share one released/held pair; independent pairs per role are future work. Changing checks requires re-enabling; previously assigned idle images remain as static cursors until changed in Cursor roles.
 7. Hold left-click over desktop/application areas using a named normal cursor. Release returns to idle. Some applications may need reopening.
 8. **Stop reactive** stops the helper and returns to the selected static idle cursor. **Restore original** in Cursor roles stops the helper and restores the original system cursor theme.
 
 The helper uses XQueryPointer's left-button mask and XFixes named-cursor replacement. It does not grab input, synthesize clicks, read typed keys, use elevated privileges, run a Python background service, access the internet, or start automatically at login. Closing the editor leaves the opt-in helper running; reopen Point Drop to stop it. Do not change XFCE themes externally while the helper is active. If the helper crashes, reapply cursor roles or restore the original theme.
 
-**Important limitations:** this is a first experimental system integration, not yet tested on the user's desktop. Named X11 cursor aliases must be available; some applications using custom/unnamed cursors may not react. Very brief clicks shorter than the 20 ms polling interval can be missed. If a new window loads a cursor during a hold, it may not react until the next press. The engine is normal-pointer-only; other cursor roles remain static. The active sequence repeats while held; a one-shot release animation and other mouse buttons are not implemented. Wayland is not supported. Other OS adapters are future work.
+**Important limitations:** this is a first experimental system integration, not yet tested on the user's desktop. Named X11 cursor aliases must be available; some applications using custom/unnamed cursors may not react. Very brief clicks shorter than the 20 ms polling interval can be missed. The helper now monitors XFixes cursor-change notifications and repairs a newly loaded selected named cursor without waiting for another click, but this has only been verified with a simulated X11 browser-cache scenario. Unselected roles remain static. The active sequence repeats while held; a one-shot release animation and other mouse buttons are not implemented. Wayland is not supported. Other OS adapters are future work.
 
 To keep resources bounded, active sequences have at most 32 frames at up to 96 px; standard non-reactive cursors still support 256 px. GIF timing is retained by default (bounded to 25–2000 ms) with an optional speed slider. All frames share the idle hotspot. A large GIF exceeding the frame cap is rejected rather than silently truncated. Export active animation writes a native looping Xcursor file; the click-trigger behavior requires the helper.
 
@@ -55,11 +56,11 @@ The current reactive sequence is saved locally, separately from the cursor libra
 
 ## Cursor management
 - Save cursor creates a new item, Save changes updates the same item and preserves role assignments, Save as copy deliberately creates a distinct copy. Reapply checked roles after ordinary edits.
-- My cursors displays revisions and sizes; collection import/export is unchanged.
+- My cursors displays revisions and sizes. Drop a local .pdrop package on the collection import zone or use Browse packages. Export adds .pdrop if omitted. The installer registers a dedicated package icon and file association so double-click imports the package; existing desktop caches may need refreshing. This does not auto-activate imported cursors.
 - Complete theme management and expanded widgets are not planned; existing simple quick panel remains unchanged.
 
 ## Tests and source
-28 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
+30 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v
