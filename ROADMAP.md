@@ -5,23 +5,23 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 
 ## Requirements
 - Import typical local images, clipboard screenshots and drag-and-drop.
-- Crop, rotate, resize, edit transparency, manual and automatic background removal, enhancement; allow actual-size preview before building.
+- Crop, rotate, resize, edit transparency, manual outline and eraser background removal, enhancement; allow actual-size preview before building.
 - Suggest a hotspot with a manual override.
 - Support regular and large/comical pointer sizes with functional clicking.
 - Create individual cursors and assign distinct custom images to multiple roles. Disable individual roles and restore original system theme.
 - Save, rename, duplicate, delete, favorite and eventually categorize collections.
-- Export one cursor, full themes and portable collection backups. Support offline USB transfer.
-- Small floating desktop controls; no keyboard shortcuts.
-- Optional animations and later automatic matching-theme suggestions.
-- Optional AI-based removal and enhancement if justified; no need to use AI for simple processing.
+- Export individual cursors and portable collection backups. Support offline USB transfer.
+- Keep the existing small Quick Panel, without expanded widgets. Local editor shortcuts: Ctrl+scroll and right-click undo.
+- Optional action-triggered animations; no full-theme management.
+- No automatic background removal in the current scope; enhancement remains offline.
 
 ## Release ladder
 - 0.1: First working source build, static editing, role assignment, native Xcursor output, collection portability. Validate on user's Linux Mint desktop.
 - 0.2: High-resolution editing, enhanced small-cursor rendering, conservative automatic color removal, color picker, manual outline cutout, optional OpenCV smart selection, master image preservation. Further live GUI feedback and persistent preferences planned.
 - 0.2.1: Alpha feedback update; remove unreliable automated/color-based background tools, retain improved manual outline, adjustable ring-preview eraser, disk-backed session undo, in-place cursor editing and explicit Save as copy. No new dependencies.
-- 0.3: Full theme export and import, broader role/alias coverage, animated GIF cursor support.
-- 0.4: Collection categories, improved floating quick switcher, package cleanup and robust update workflow.
-- 0.5: Portable Linux deployment including dependencies; optional enhanced background removal.
+- 0.3: Precision editing controls, GIF/frame-based held reactive normal cursor, experimental native lightweight X11 helper. Live GUI/system testing pending.
+- 0.4: Collection categories, package cleanup and robust update workflow; expanded widgets and complete theme management removed by user.
+- 0.5: Portable Linux deployment including dependencies; preserve offline editing tools.
 - 1.0: Tested Linux stable release and distribution packages.
 - 2.0: Windows adapter and cursor formats; preserve portable collection.
 - 3.0: Investigate macOS cursor modification restrictions, then implement supported features.

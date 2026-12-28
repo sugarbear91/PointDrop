@@ -1,71 +1,68 @@
-# Point Drop 0.2.1 — Linux Mint XFCE development release
+# Point Drop 0.3.0 — Linux Mint XFCE development release
 
-Drop it. Customize it. Point with it.
-
-Point Drop is an offline-first, free and open-source desktop cursor creator. This update addresses the v0.2 alpha tester's feedback: background removal is now deliberately manual, undo is no longer limited to eight edits, and editing a saved cursor no longer creates a duplicate.
+Point Drop is an offline-first, free and open-source desktop cursor creator. v0.3.0 adds precision editing and an **experimental X11 reactive normal pointer**. The previously validated v0.2.1 remains a separate release.
 
 ## Install / update
 
-1. Close Point Drop.
-2. Extract the ZIP, then open the new PointDrop-0.2.1 folder in a terminal.
+1. Close Point Drop. If an earlier v0.3 engine is running, stop it first.
+2. Extract the ZIP, open the new PointDrop-0.3.0 folder in a terminal.
 3. Run:
 
 ```sh
 sh install.sh && sh launch.sh
 ```
 
-This updates the application launcher while keeping your existing cursor collection, favorites and role assignments in the same data directory. No extra dependencies are needed if v0.2 already ran. OpenCV is no longer used.
+This updates the launcher while preserving the previous collection and role assignments. If v0.2.1 worked, normal static editing requires no new dependencies. The release includes an x86-64 native helper requiring glibc 2.34+ and X11 runtime libraries (libX11, libXfixes, libXcursor), normally present on Mint XFCE. It runs only when enabled.
 
 If installing for the first time and dependencies are missing:
 
 ```sh
-sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil xfconf
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil xfconf libx11-6 libxfixes3 libxcursor1
 sh install.sh
 ```
 
-The dependency installation may require internet once. The application itself does not connect to the internet.
+Initial dependency installation may require internet. Point Drop itself is offline. If the helper is not executable or needs to be rebuilt for a compatible architecture with GCC installed, run `sh native/build.sh`, then reinstall.
 
-## Create and edit
+## Precision editing
 
-- Import an image using Browse, Paste image, or drag and drop. These actions begin a new cursor, as does New cursor.
-- Choose an output size, 16–256 px; the large editor retains high resolution. Small cursor detail applies mild sharpening if enabled.
-- **Click point:** select the hotspot. **Crop:** drag a rectangle. **Rotate/Enhance:** optional image changes.
-- **Outline subject:** click successive points around the object. The green line and dotted guide show the selection. Finish outline, right-click, or double-click to complete the polygon (at least three points). Undo removes the most recent unfinished point; Clear outline resets it. The cutout retains the subject with a slightly feathered edge and trims the transparent margin.
-- **Erase:** use the brush diameter slider (4–120 editor-screen pixels), and hover over the picture to see the brush's black-and-white ring. Drag to erase; each stroke is one undoable edit.
-- **Trim:** remove remaining transparent margins.
-- **Undo:** restores image edits using disk-backed snapshots. The undo button displays the available count. There is no fixed eight-edit limit. The current edit session still requires available disk space; importing, starting another cursor, or closing Point Drop clears its undo history. Undo does not independently step through hotspot or cursor size changes.
+- Import an image using Browse, Paste image, or drag and drop. New cursor starts a fresh edit.
+- **Ctrl + scroll:** zoom into/out of the image around the pointer, from fit view up to 12×. The saved source and cursor dimensions do not change.
+- **Middle mouse drag:** pan the enlarged view. **Fit view:** reset zoom and pan.
+- **Right-click inside the editor:** undo the previous alteration. In an unfinished outline, undo the most recent point instead. Right-click is not a global hotkey.
+- **Outline subject:** click successive points around the object; finish with Finish outline or double-click. Clear outline resets it.
+- **Erase:** change the brush diameter (4–120 editor-screen pixels), hover to see its ring, then drag. Each stroke is one undoable edit.
+- **Click point:** set the exact hotspot on the full-resolution image. Selecting a different hotspot is now undoable.
+- **Crop, Rotate, Enhance, Trim:** existing tools. Output sizes remain 16–256 px.
+- Undo uses disk-backed history; new imports, starting another cursor or closing the app clears the history. The size dropdown is still independent of Undo.
 
-Automatic background removal, color matching, tolerance controls and Smart select were removed following alpha testing. They created inconsistent results on mixed photographs. The outline and eraser are deterministic and work offline.
+## Reactive normal pointer (experimental)
+1. Create and save an idle cursor at 96 px or smaller.
+2. Create and save one or more active-frame cursors, or prepare a GIF.
+3. Open **Reactive** in the sidebar. Select the idle cursor.
+4. Choose saved frames and Add saved frame, or Import GIF. Reorder or remove frames as needed. For a binary cursor, use just one active frame.
+5. Hold **Hold to preview** with the left mouse button to test; release to return to idle.
+6. Click **Enable reactive pointer**. This assigns the selected idle image to Normal, retains previously enabled roles if a Point Drop theme is active, and starts the native helper.
+7. Hold left-click over desktop/application areas using a named normal cursor. Release returns to idle. Some applications may need reopening.
+8. **Stop reactive** stops the helper and returns to the selected static idle cursor. **Restore original** in Cursor roles stops the helper and restores the original system cursor theme.
 
-## Saving and updating
+The helper uses XQueryPointer's left-button mask and XFixes named-cursor replacement. It does not grab input, synthesize clicks, read typed keys, use elevated privileges, run a Python background service, access the internet, or start automatically at login. Closing the editor leaves the opt-in helper running; reopen Point Drop to stop it. Do not change XFCE themes externally while the helper is active. If the helper crashes, reapply cursor roles or restore the original theme.
 
-- **Save cursor** stores a new image. Point Drop keeps the high-resolution edited master as well as the actual cursor raster.
-- In My cursors, click Edit. The heading identifies the current saved cursor and revision. **Save changes** updates the same item, preserves its favorite flag and role assignments, and increments the revision number.
-- **Save as copy** deliberately adds a separate item with a distinct name. Duplicate names receive a number. The library displays the cursor size and revision.
-- Existing cursor themes are not automatically regenerated after a save. If the edited cursor is currently assigned, return to Cursor roles and apply the checked roles again.
-- Export collection and Import package transfer images, masters and role assignments with a .pdrop ZIP-based package. Export Xcursor writes a raw native Linux cursor file.
-- A v0.1 cursor saved without a high-resolution master cannot regain its original lost detail; import the original image instead.
+**Important limitations:** this is a first experimental system integration, not yet tested on the user's desktop. Named X11 cursor aliases must be available; some applications using custom/unnamed cursors may not react. Very brief clicks shorter than the 20 ms polling interval can be missed. If a new window loads a cursor during a hold, it may not react until the next press. The engine is normal-pointer-only; other cursor roles remain static. The active sequence repeats while held; a one-shot release animation and other mouse buttons are not implemented. Wayland is not supported. Other OS adapters are future work.
 
-## Limitations
+To keep resources bounded, active sequences have at most 32 frames at up to 96 px; standard non-reactive cursors still support 256 px. GIF timing is retained by default (bounded to 25–2000 ms) with an optional speed slider. All frames share the idle hotspot. A large GIF exceeding the frame cap is rejected rather than silently truncated. Export active animation writes a native looping Xcursor file; the click-trigger behavior requires the helper.
 
-- Static images only; GIF import reads the first frame.
-- The 24 × 24 cursor has only 576 output pixels, even though its editor can be high-resolution.
-- Linux Mint XFCE X11 is the target. Large cursor sizes can be limited by display hardware. Some applications need to be reopened or the desktop session restarted to see theme changes.
-- The floating quick panel is a small basic window.
-- Undo is for the current editing session. Normal exit removes temporary snapshots; unexpected crashes can leave temporary cache directories.
-- Alpha status: 16 automated tests passed, including 50-step undo, round eraser strokes, cursor update identity, rollback, native Xcursor decoding, backups, roles, hotspot and outline. The GUI imports successfully but has not been tested in a live desktop session in this environment. Verify the new brush ring and outline interactions on your laptop.
+The current reactive sequence is saved locally, separately from the cursor library. Collection .pdrop backups continue to preserve ordinary cursors, but do not yet include reactive sequences.
 
-## Code map
+## Cursor management
+- Save cursor creates a new item, Save changes updates the same item and preserves role assignments, Save as copy deliberately creates a distinct copy. Reapply checked roles after ordinary edits.
+- My cursors displays revisions and sizes; collection import/export is unchanged.
+- Complete theme management and expanded widgets are not planned; existing simple quick panel remains unchanged.
 
-- pointdrop/app.py — GTK 3 desktop application
-- pointdrop/core.py — image processing, undo storage, cursor library, encoder, XFCE integration
-- tests/test_core.py — automated tests
-- install.sh / launch.sh — user-level installation and startup
-
-Run the tests with:
+## Tests and source
+25 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so actual named-cursor replacement, GUI zoom controls and helper runtime RAM/CPU usage still require testing on the user's laptop.
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v
 ```
 
-MIT license.
+Source: pointdrop/app.py (GTK), core.py (static engine/library), viewport.py (geometry), reactive.py (sequence and process lifecycle), native/reactive.c (small native C helper). MIT license.
