@@ -1,70 +1,56 @@
-# Point Drop
+# Point Drop for Linux Mint XFCE
 
-<img src="pointdrop/icons/pointdrop.png" width="100" alt="Point Drop application icon">
+<img src="pointdrop/icons/pointdrop.png" width="84" alt="Point Drop">
 
-**Your images. Your pointer.** An offline-first, free and open-source custom cursor creator for Linux Mint XFCE on X11.
+Turn a photo, a screenshot or a drawing into a mouse pointer. Cut around the subject, choose the exact click point and try it across Linux. Switch to a second image or play a sequence while you hold the left mouse button.
 
-[![Linux CI](https://github.com/sugarbear91/PointDrop/actions/workflows/linux-ci.yml/badge.svg)](https://github.com/sugarbear91/PointDrop/actions/workflows/linux-ci.yml)
-[MIT license](LICENSE) · [Downloads](https://github.com/sugarbear91/PointDrop/releases) · [User guide](docs/USER-GUIDE.md) · [Report a bug](https://github.com/sugarbear91/PointDrop/issues)
+[![Linux build and package tests](https://github.com/sugarbear91/PointDrop/actions/workflows/linux-ci.yml/badge.svg)](https://github.com/sugarbear91/PointDrop/actions/workflows/linux-ci.yml)
+[MIT license](LICENSE) · [Guide](docs/USER-GUIDE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Windows edition](https://github.com/sugarbear91/PointDrop-Windows)
 
-## Make a cursor in minutes
+## Install the Linux release candidate
 
-1. Drag and drop an image, paste it from the clipboard or browse for a local file.
-2. Crop, rotate, outline or erase the unwanted background. Zoom in with Ctrl + scroll.
-3. Choose 16–256 px, set the exact click point and check the preview.
-4. Save the image and assign it to one or more cursor roles. Restore the original theme whenever you want.
+**[Download Point Drop for Linux Mint XFCE x64 (.deb)](https://github.com/sugarbear91/PointDrop/releases/download/v1.0.0/PointDrop-Linux-v1.0.0-amd64.deb)**
 
-Point Drop also supports a manual eraser, revision-aware saved collections, portable cursor packages and optional left-click reactive animation. All image processing and storage take place on your computer. No accounts, telemetry or network access are required to use the installed application.
+v1.0.0 release candidate · 64-bit Linux Mint XFCE / X11 · No GitHub account required.
 
-## Get Point Drop
-
-**Current development version:** 1.0.0 Linux release candidate. The maintainer reported that v0.9 worked on the original Mint laptop; independent clean-machine testing of the final candidate is still pending. The [releases page](https://github.com/sugarbear91/PointDrop/releases) is the authoritative place to obtain published packages. A private or draft release requires repository access.
-
-| Download | Purpose |
-| --- | --- |
-| `.deb` (amd64) | Recommended Linux Mint installer; resolves dependencies via APT |
-| Linux `.zip` | Alternative installer and source |
-| `.bundle` | Git history backup for developers |
-| `SHA256SUMS.txt` / `BUILDINFO.txt` | Integrity checks and exact source commit |
-
-### Install and open
-
-Download the matching .deb for the available version. For v1.0.0, once published, verify the matching SHA-256 manifest and then:
+Download the .deb and the [SHA-256 manifest](https://github.com/sugarbear91/PointDrop/releases/download/v1.0.0/PointDrop-v1.0.0-SHA256SUMS.txt) to your Downloads folder. Stop reactive cursors and close Point Drop before upgrading. In a terminal:
 
 ```bash
 cd ~/Downloads &&
-sha256sum --ignore-missing -c PointDrop-v1.0.0-SHA256SUMS.txt &&
+grep -F "  PointDrop-Linux-v1.0.0-amd64.deb" PointDrop-v1.0.0-SHA256SUMS.txt | sha256sum -c - &&
 sudo apt install ./PointDrop-Linux-v1.0.0-amd64.deb && pointdrop
 ```
 
-Only install if the matching checksum reports OK. The manifest checks integrity, not a publisher signature. Internet may be needed for APT to obtain missing dependencies. Stop reactive cursors and close Point Drop before upgrading. Existing saved cursors remain local; new installations on fresh accounts start empty. The .deb includes the offline user guide at `/usr/share/doc/pointdrop/docs/USER-GUIDE.md`. To launch again, run `pointdrop` or use the applications menu.
+Install only if the matching package reports OK. You can also use your graphical package installer after verifying the file. APT may need internet access to install dependencies. Launch **Point Drop** from your applications menu. The installed app works offline without an account.
 
-### Restore and uninstall
+[All releases, ZIP, editable source and build information](https://github.com/sugarbear91/PointDrop/releases/tag/v1.0.0)
 
-Stop reactive cursors, restore the original theme from Point Drop, and close the editor. If necessary, run `pointdrop-restore` after closing it. Then:
+This is an unsigned release candidate, not a fully validated stable release. Automated regression tests and packaging passed; independent clean-machine desktop testing remains pending. SHA-256 checks integrity, not a publisher signature.
 
-```bash
-sudo apt remove pointdrop
-```
+## Try it in a minute
 
-The installer intentionally preserves your personal collection. See [troubleshooting](docs/TROUBLESHOOTING.md) to recover a theme or diagnose installation problems.
+1. Drag a photo into the editor, paste from the clipboard or browse for a local file.
+2. Crop around the subject, rotate, outline or erase the unwanted background.
+3. Choose 16–256 px, set the exact click point, check the preview and save.
+4. Assign the image to one or more cursor roles. Restore the original theme whenever you want.
 
-## Compatibility
-
-| Platform | Status |
+| What you want | Where to go |
 | --- | --- |
-| Linux Mint XFCE / X11 (amd64) | Primary target; tested by the maintainer on one laptop |
-| Other Linux desktops and distributions | Not validated for system cursor integration |
-| Wayland | Not supported |
-| Windows 11 / macOS | Planned, not implemented |
+| Clean up a detailed photo | Outline, manual eraser, Ctrl + scroll to zoom |
+| Keep two revisions | Saved cursor collection |
+| Use a second image while clicking | Reactive animation |
+| Move a collection between devices | Import or export portable Point Drop packages |
+| Remove Point Drop | Stop reactive mode, restore the original theme, close the editor, then run `sudo apt remove pointdrop` |
 
-The experimental reactive engine only supports selected named X11 cursor roles; certain browser/app cursors may be cached, and oversized pointers may flicker near window borders. This release does not claim support for every desktop configuration.
+**Limits.** Linux Mint XFCE / X11 (amd64) is the primary target. Wayland is unsupported, and other desktops and distributions have not been validated. Some application-specific cursors may be cached, and oversized pointers may flicker near window borders. Reactive mode supports selected named X11 cursor roles. The installed app stores artwork and assignments locally; uninstall preserves your personal collection. See [troubleshooting](docs/TROUBLESHOOTING.md) or run `pointdrop-restore` after closing the editor if you need to recover the original theme.
 
-## Learn or contribute
+## For testers and developers
 
-- [Full user guide](docs/USER-GUIDE.md) and [troubleshooting](docs/TROUBLESHOOTING.md)
-- [Architecture](docs/ARCHITECTURE.md) and [changelog](CHANGELOG.md)
-- [Roadmap](ROADMAP.md), [contribution guide](CONTRIBUTING.md) and [security policy](SECURITY.md)
-- [Release procedure](docs/RELEASING.md) and [desktop acceptance checklist](docs/BETA-TEST-CHECKLIST.md)
+- [Offline guide](docs/USER-GUIDE.md) and [desktop acceptance checklist](docs/BETA-TEST-CHECKLIST.md)
+- [How it works](docs/ARCHITECTURE.md) and [build and release procedure](docs/RELEASING.md)
+- [Report an issue](https://github.com/sugarbear91/PointDrop/issues) or read the [security policy](SECURITY.md)
+- [Changelog](CHANGELOG.md), [roadmap](ROADMAP.md) and [contribution guide](CONTRIBUTING.md)
 
-Point Drop is released under the [MIT license](LICENSE). It is free to use, study and modify. The original project does not include anyone's personal cursor library.
+## Open source, official downloads
+
+Point Drop is free and open source under the [MIT license](LICENSE). Anyone can download or fork the project and modify their own copy. Public access does not grant permission to write to the official repository. Proposed changes are reviewed by the maintainer before acceptance. Obtain official installers from this repository's [Releases](https://github.com/sugarbear91/PointDrop/releases), not third-party forks or repackaged copies. No personal cursor collection is bundled.
