@@ -24,6 +24,10 @@ This is an unsigned release candidate, not a fully validated stable release. Aut
 
 Future official builds will include GitHub-signed build provenance. See [signature verification](docs/RELEASING.md#verify-signed-build-provenance). The current installer predates this protection.
 
+## Run once, access from a browser
+
+Point Drop Browser Studio runs the Linux editor on a Docker host with a persistent collection and private browser access. [Set up the container](container/README.md). Desktop cursor changes stay within the virtual session. Use the native editions to change the pointer on your own computer.
+
 ## Try it in a minute
 
 1. Drag a photo into the editor, paste from the clipboard or browse for a local file.
