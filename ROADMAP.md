@@ -29,7 +29,7 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 - 0.6.0: Coalesced preview refreshes, tiled checkerboard, bounded thumbnails, faster byte-identical Xcursor encoding, batched GIF import, and save-failure rollback. Target-device performance test pending.
 - 0.7.0: Read-only installation diagnostics, Pillow 9.0 compatibility fallback, ZIP preflight and safe uninstall, Debian file integrity manifest, SHA-256 release hashes, isolated lifecycle checks. Real clean Mint desktop and APT dependency resolution remain required. Avoid new categories or independent pairs unless clearly justified. A public release URL and fully offline fresh-machine dependency installation still require distribution work.
 - 0.9: Beta candidate with one-command release packaging, source-commit build information, CI candidate artifacts, and an explicit desktop acceptance checklist. Public beta remains pending clean-machine testing and maintainer approval.
-- 1.0: Tested Linux stable release and distribution packages.
+- 1.0: Final Linux release candidate; user guide, support and architecture documentation, draft release workflow. User accepted v0.9 on the original Mint laptop. Independent clean-machine validation, signing decision and publication approval remain required.
 - 2.0: Windows adapter and cursor formats; preserve portable collection.
 - 3.0: Investigate macOS cursor modification restrictions, then implement supported features.
 - Later: optional cross-device syncing, independent of the local application.

@@ -39,8 +39,12 @@ for kind in pointdrop pointdropset pointdropanime; do
   install -m 644 pointdrop/icons/application-x-pointdrop.png "$stage/usr/share/icons/hicolor/256x256/mimetypes/application-x-$kind.png"
 done
 install -m 644 README.md "$stage/usr/share/doc/pointdrop/"
-install -m 644 docs/RELEASE-TESTING.md "$stage/usr/share/doc/pointdrop/"
+mkdir -p "$stage/usr/share/doc/pointdrop/docs"
+install -m 644 docs/*.md "$stage/usr/share/doc/pointdrop/docs/"
+install -m 644 CHANGELOG.md ROADMAP.md CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md "$stage/usr/share/doc/pointdrop/"
 install -m 644 LICENSE "$stage/usr/share/doc/pointdrop/copyright"
+install -m 644 LICENSE "$stage/usr/share/doc/pointdrop/LICENSE"
+install -D -m 644 pointdrop/icons/pointdrop.png "$stage/usr/share/doc/pointdrop/pointdrop/icons/pointdrop.png"
 # Shared MIME, desktop and icon packages provide dpkg file triggers.
 (cd "$stage" && find usr -type f -print0 | sort -z | xargs -0 md5sum > DEBIAN/md5sums)
 dpkg-deb --root-owner-group --build "$stage" "$out"

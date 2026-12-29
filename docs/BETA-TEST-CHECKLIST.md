@@ -1,6 +1,6 @@
-# Point Drop 0.9 Linux beta candidate — desktop acceptance checklist
+# Point Drop Linux — desktop acceptance checklist
 
-Target: Linux Mint XFCE on X11, 64-bit. This document does not record a pass; a real tester must complete it. Keep the GitHub repository private until publication is approved.
+Target: Linux Mint XFCE on X11, 64-bit. The maintainer reported v0.9 worked on the original Mint laptop; individual checks below are not independently recorded. Complete these on a clean machine or VM for 1.0. Keep the GitHub repository private until publication is approved.
 
 ## Record the machine
 
