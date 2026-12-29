@@ -1,19 +1,14 @@
-# Point Drop for Linux Mint XFCE
+![Point Drop for Linux Mint XFCE](docs/point-drop.svg)
 
-<img src="pointdrop/icons/pointdrop.png" width="84" alt="Point Drop">
+**Linux**  ·  [Windows](https://github.com/sugarbear91/PointDrop-Windows)  ·  [Mac](https://github.com/sugarbear91/PointDrop-macOS)  ·  [User guide](docs/USER-GUIDE.md)  ·  [Report a bug](https://github.com/sugarbear91/PointDrop/issues/new/choose)  ·  [Security](SECURITY.md)
 
-Turn a photo, a screenshot or a drawing into a mouse pointer. Cut around the subject, choose the exact click point and try it across Linux. Switch to a second image or play a sequence while you hold the left mouse button.
+Create your own X11 cursor theme from a photo or drawing. Assign artwork to different pointer shapes and play a short animation while you hold the mouse button.
 
-[![Linux build and package tests](https://github.com/sugarbear91/PointDrop/actions/workflows/linux-ci.yml/badge.svg)](https://github.com/sugarbear91/PointDrop/actions/workflows/linux-ci.yml)
-[MIT license](LICENSE) · [Guide](docs/USER-GUIDE.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Windows edition](https://github.com/sugarbear91/PointDrop-Windows)
+## [Download Point Drop for Linux Mint XFCE x64 (.deb)](https://github.com/sugarbear91/PointDrop/releases/download/v1.0.0/PointDrop-Linux-v1.0.0-amd64.deb)
 
-## Install the Linux release candidate
+v1.0.0 · Release candidate · X11 only · [Release notes](https://github.com/sugarbear91/PointDrop/releases/tag/v1.0.0) · [SHA-256 checksums](https://github.com/sugarbear91/PointDrop/releases/download/v1.0.0/PointDrop-v1.0.0-SHA256SUMS.txt)
 
-**[Download Point Drop for Linux Mint XFCE x64 (.deb)](https://github.com/sugarbear91/PointDrop/releases/download/v1.0.0/PointDrop-Linux-v1.0.0-amd64.deb)**
-
-v1.0.0 release candidate · 64-bit Linux Mint XFCE / X11 · No GitHub account required.
-
-Download the .deb and the [SHA-256 manifest](https://github.com/sugarbear91/PointDrop/releases/download/v1.0.0/PointDrop-v1.0.0-SHA256SUMS.txt) to your Downloads folder. Stop reactive cursors and close Point Drop before upgrading. In a terminal:
+Download the .deb and the [SHA-256 manifest](https://github.com/sugarbear91/PointDrop/releases/download/v1.0.0/PointDrop-v1.0.0-SHA256SUMS.txt) to your Downloads folder. Stop reactive cursors and close Point Drop before upgrading. Run the following in a terminal.
 
 ```bash
 cd ~/Downloads &&
@@ -25,7 +20,7 @@ Install only if the matching package reports OK. You can also use your graphical
 
 [All releases, ZIP, editable source and build information](https://github.com/sugarbear91/PointDrop/releases/tag/v1.0.0)
 
-This is an unsigned release candidate, not a fully validated stable release. Automated regression tests and packaging passed; independent clean-machine desktop testing remains pending. SHA-256 checks integrity, not a publisher signature.
+This is an unsigned release candidate, not a fully validated stable release. Automated regression tests and packaging passed. Independent clean-machine desktop testing remains pending. SHA-256 checks integrity, not a publisher signature.
 
 Future official builds will include GitHub-signed build provenance. See [signature verification](docs/RELEASING.md#verify-signed-build-provenance). The current installer predates this protection.
 
@@ -46,7 +41,19 @@ Future official builds will include GitHub-signed build provenance. See [signatu
 
 **Limits.** Linux Mint XFCE / X11 (amd64) is the primary target. Wayland is unsupported, and other desktops and distributions have not been validated. Some application-specific cursors may be cached, and oversized pointers may flicker near window borders. Reactive mode supports selected named X11 cursor roles. The installed app stores artwork and assignments locally; uninstall preserves your personal collection. See [troubleshooting](docs/TROUBLESHOOTING.md) or run `pointdrop-restore` after closing the editor if you need to recover the original theme.
 
+## Share a cursor
+
+| File | What travels with it |
+| --- | --- |
+| `.pdrop` | One editable cursor and its click point |
+| `.pdropset` | A collection of cursors and role assignments |
+| `.pdropanime` | Released artwork, held frames and playback settings |
+
+Export the package, move it to the other computer and import it in Point Drop. Check the assignments before applying them. Supported pointer shapes vary by platform.
+
 ## For testers and developers
+
+[![Build checks](https://github.com/sugarbear91/PointDrop/actions/workflows/linux-ci.yml/badge.svg?branch=main)](https://github.com/sugarbear91/PointDrop/actions/workflows/linux-ci.yml) · [MIT license](LICENSE)
 
 - [Offline guide](docs/USER-GUIDE.md) and [desktop acceptance checklist](docs/BETA-TEST-CHECKLIST.md)
 - [How it works](docs/ARCHITECTURE.md) and [build and release procedure](docs/RELEASING.md)
@@ -56,4 +63,3 @@ Future official builds will include GitHub-signed build provenance. See [signatu
 ## Open source, official downloads
 
 Point Drop is free and open source under the [MIT license](LICENSE). Anyone can download or fork the project and modify their own copy. Public access does not grant permission to write to the official repository. Proposed changes are reviewed by the maintainer before acceptance. Obtain official installers from this repository's [Releases](https://github.com/sugarbear91/PointDrop/releases), not third-party forks or repackaged copies. No personal cursor collection is bundled.
-
