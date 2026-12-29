@@ -27,6 +27,8 @@ Install only if the matching package reports OK. You can also use your graphical
 
 This is an unsigned release candidate, not a fully validated stable release. Automated regression tests and packaging passed; independent clean-machine desktop testing remains pending. SHA-256 checks integrity, not a publisher signature.
 
+Future official builds will include GitHub-signed build provenance. See [signature verification](docs/RELEASING.md#verify-signed-build-provenance). The current installer predates this protection.
+
 ## Try it in a minute
 
 1. Drag a photo into the editor, paste from the clipboard or browse for a local file.
@@ -54,3 +56,4 @@ This is an unsigned release candidate, not a fully validated stable release. Aut
 ## Open source, official downloads
 
 Point Drop is free and open source under the [MIT license](LICENSE). Anyone can download or fork the project and modify their own copy. Public access does not grant permission to write to the official repository. Proposed changes are reviewed by the maintainer before acceptance. Obtain official installers from this repository's [Releases](https://github.com/sugarbear91/PointDrop/releases), not third-party forks or repackaged copies. No personal cursor collection is bundled.
+

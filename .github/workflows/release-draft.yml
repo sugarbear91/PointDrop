@@ -2,6 +2,11 @@ name: Prepare release draft
 
 on:
   workflow_dispatch:
+    inputs:
+      create_draft:
+        description: Create a release draft after signing (disable for a signing-only candidate)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -11,6 +16,10 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -23,6 +32,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends build-essential python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil xfconf libx11-dev libxfixes-dev libxcursor-dev zip unzip
       - name: Test and build clean release assets
         run: sh packaging/build-release.sh "$RUNNER_TEMP/pointdrop-release"
+      - name: Sign release artifact provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: ${{ runner.temp }}/pointdrop-release/*
       - name: Upload verified release assets
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -32,12 +45,13 @@ jobs:
           retention-days: 14
   draft:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.create_draft
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
       actions: read
+      attestations: read
     steps:
       - name: Download assets, verify integrity, create draft
         env:
@@ -56,12 +70,15 @@ jobs:
           printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
           sha256sum -c "$manifest"
           grep -Fx "Source commit: $GITHUB_SHA" "PointDrop-v$version-BUILDINFO.txt"
+          for asset in PointDrop-*; do
+            gh attestation verify "$asset" --repo "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release-draft.yml" --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
+          done
           if gh release view "v$version" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite." >&2
             exit 1
           fi
           gh release create "v$version" --target "$GITHUB_SHA" --draft --prerelease \
             --title "Point Drop v$version — Linux release candidate" \
-            --notes "Built from commit $GITHUB_SHA. Linux Mint XFCE X11 amd64 only. Regression suite and package build passed. Confirm clean-machine acceptance and review signing/publication before publishing. See CHANGELOG.md, the user guide and release testing documentation. No personal cursor collection is bundled." \
+            --notes "Built from commit $GITHUB_SHA. Linux Mint XFCE X11 amd64 only. Regression suite and package build passed. Confirm clean-machine acceptance and review publication before publishing; GitHub build provenance is signed (not an embedded package signature). See CHANGELOG.md, the user guide and release testing documentation. No personal cursor collection is bundled." \
             PointDrop-Linux-v"$version"-amd64.deb PointDrop-Linux-v"$version".zip \
             PointDrop-Development-v"$version".bundle "PointDrop-v$version-BUILDINFO.txt" "$manifest"
