@@ -1,0 +1,25 @@
+name: pointdrop
+services:
+  studio:
+    build: .
+    image: pointdrop-studio:local
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6080:6080"
+    volumes:
+      - studio-home:/home/pointdrop
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    shm_size: 128m
+    pids_limit: 256
+    networks: [studio]
+volumes:
+  studio-home:
+networks:
+  studio:
+    # Separate from unrelated containers; no host display or Docker socket.
+    driver: bridge

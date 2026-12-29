@@ -1,0 +1,15 @@
+# Allow only source required by the container. Never send local profiles or artwork.
+**
+!Dockerfile
+!LICENSE
+!launch.sh
+!pointdrop/
+!pointdrop/*.py
+!pointdrop/icons/
+!pointdrop/icons/*.png
+!native/
+!native/build.sh
+!native/reactive.c
+!container/
+!container/start.sh
+!container/health.py
