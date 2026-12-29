@@ -3,7 +3,9 @@ set -euo pipefail
 umask 077
 export XDG_RUNTIME_DIR
 XDG_RUNTIME_DIR=$(mktemp -d /tmp/pointdrop-runtime.XXXXXX)
-export XAUTHORITY="$XDG_RUNTIME_DIR/Xauthority"
+mkdir -p /tmp/.X11-unix
+chmod 1777 /tmp/.X11-unix
+rm -f "$XAUTHORITY"
 touch "$XAUTHORITY"
 xauth add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 mkdir -p "$HOME/Exchange"
@@ -14,6 +16,7 @@ cleanup() {
         kill "${pids[@]}" 2>/dev/null || true
         wait "${pids[@]}" 2>/dev/null || true
     fi
+    rm -f "$XAUTHORITY"
     rm -rf "$XDG_RUNTIME_DIR"
 }
 trap cleanup EXIT
