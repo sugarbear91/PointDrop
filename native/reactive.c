@@ -41,7 +41,8 @@ extern Cursor XcursorFilenameLoadCursor(Display *,const char *);
 extern Cursor XcursorLibraryLoadCursor(Display *,const char *);
 extern void XcursorSetTheme(Display *,const char *);
 extern int XcursorSetDefaultSize(Display *,int);
-#define MAX_ALIASES 32
+#define MAX_ALIASES 128
+#define MAX_GROUPS 128
 #define CURSOR_NOTIFY 1
 #define DISPLAY_CURSOR_NOTIFY_MASK 1UL
 #define LEFT_BUTTON_MASK (1u<<8)
@@ -55,35 +56,43 @@ static int probe(Display *d,int *event){
 /* Mark our own idle/held images so notification-triggered repairs
  * cannot continuously reapply the cursor and restart animation. */
 typedef struct {
-    const char *alias;
-    char idle[96],held[96];
-    Atom original_atom,idle_atom,held_atom;
-} Alias;
-static int apply_state(Display *d,const char *path,int n,Alias *aliases,int state){
-    Cursor fresh[MAX_ALIASES]={0};
-    for(int i=0;i<n;++i){
+    char canonical[65],idle[96],held[96];
+    Atom idle_atom,held_atom;
+} RoleGroup;
+typedef struct {char name[65]; Atom atom; int group;} Alias;
+/* One server animation per role instead of loading the sequence separately
+ * for each synonymous Xcursor name. Preserve each group's canonical name so
+ * the ordinary theme-refresh command can restore its own original cursor. */
+static int apply_state(Display *d,const char *path,int ng,RoleGroup *groups,
+                       int na,Alias *aliases,int state,int only_group){
+    Cursor fresh[MAX_GROUPS]={0};
+    for(int i=0;i<ng;++i){
+        if(only_group>=0 && i!=only_group)continue;
         fresh[i]=XcursorFilenameLoadCursor(d,path);
         if(!fresh[i]){
-            for(int j=0;j<i;++j)XFreeCursor(d,fresh[j]);
+            for(int j=0;j<i;++j)if(fresh[j])XFreeCursor(d,fresh[j]);
             fprintf(stderr,"Could not load native cursor file.\n");
             return 0;
         }
     }
-    for(int i=0;i<n;++i){
-        Alias *a=&aliases[i];
-        XFixesSetCursorName(d,fresh[i],state<0?a->alias:state?a->held:a->idle);
-        XFixesChangeCursorByName(d,fresh[i],a->alias);
-        XFixesChangeCursorByName(d,fresh[i],a->idle);
-        XFixesChangeCursorByName(d,fresh[i],a->held);
+    for(int i=0;i<ng;++i){
+        if(!fresh[i])continue;
+        RoleGroup *g=&groups[i];
+        XFixesSetCursorName(d,fresh[i],state<0?g->canonical:state?g->held:g->idle);
+        for(int j=0;j<na;++j)if(aliases[j].group==i)
+            XFixesChangeCursorByName(d,fresh[i],aliases[j].name);
+        XFixesChangeCursorByName(d,fresh[i],g->idle);
+        XFixesChangeCursorByName(d,fresh[i],g->held);
     }
     XSync(d,0);
-    for(int i=0;i<n;++i)XFreeCursor(d,fresh[i]);
+    for(int i=0;i<ng;++i)if(fresh[i])XFreeCursor(d,fresh[i]);
     XSync(d,0);
     return 1;
 }
 /* Latest visible cursor change only. Ignore unrelated/unnamed cursors.
  * Native Xcursor animations keep their own timing. */
-static int repair_index(Display *d,int event_base,Alias *aliases,int n,int state){
+static int repair_index(Display *d,int event_base,RoleGroup *groups,int ng,
+                        Alias *aliases,int na,int state){
     Atom name=0;int seen=0;
     for(int count=0;count<256 && XPending(d)>0;++count){
         Event ev;XNextEvent(d,&ev);
@@ -92,10 +101,9 @@ static int repair_index(Display *d,int event_base,Alias *aliases,int n,int state
         }
     }
     if(!seen || !name)return -1;
-    for(int i=0;i<n;++i){
-        Alias *a=&aliases[i];
-        if(name==a->original_atom || name==(state?a->idle_atom:a->held_atom))return i;
-    }
+    for(int i=0;i<na;++i)if(name==aliases[i].atom)return aliases[i].group;
+    for(int i=0;i<ng;++i)
+        if(name==(state?groups[i].idle_atom:groups[i].held_atom))return i;
     return -1;
 }
 /* Restore named resources already held by X11 clients, without starting
@@ -140,16 +148,39 @@ int main(int argc,char **argv){
     if(argc<5 || argc-4>MAX_ALIASES || strcmp(argv[1],"--run")){
         fprintf(stderr,"Usage: pointdrop-reactive --run idle.xcur active.xcur alias ...\n");XCloseDisplay(d);return 2;
     }
-    int n=argc-4;
+    int na=argc-4,ng=0;
     Alias aliases[MAX_ALIASES]={0};
-    for(int i=0;i<n;++i){
-        Alias *a=&aliases[i];a->alias=argv[i+4];
-        if(strlen(a->alias)>64){XCloseDisplay(d);return 2;}
-        snprintf(a->idle,sizeof a->idle,"pointdrop-idle-%s",a->alias);
-        snprintf(a->held,sizeof a->held,"pointdrop-held-%s",a->alias);
-        a->original_atom=XInternAtom(d,a->alias,0);
-        a->idle_atom=XInternAtom(d,a->idle,0);
-        a->held_atom=XInternAtom(d,a->held,0);
+    RoleGroup groups[MAX_GROUPS]={0};
+    for(int i=0;i<na;++i){
+        Alias *a=&aliases[i];
+        const char *arg=argv[i+4], *sep=strchr(arg,'=');
+        size_t len=sep?(size_t)(sep-arg):strlen(arg);
+        const char *canonical=sep?sep+1:arg;
+        if(!len || len>64 || !*canonical || strlen(canonical)>64 || strchr(canonical,'=')){
+            XCloseDisplay(d);return 2;
+        }
+        memcpy(a->name,arg,len);a->name[len]='\0';
+        for(int j=0;j<i;++j)if(!strcmp(aliases[j].name,a->name)){
+            XCloseDisplay(d);return 2;
+        }
+        int group=0;
+        while(group<ng && strcmp(groups[group].canonical,canonical))++group;
+        if(group==ng){
+            if(ng>=MAX_GROUPS){XCloseDisplay(d);return 2;}
+            RoleGroup *g=&groups[ng++];
+            snprintf(g->canonical,sizeof g->canonical,"%s",canonical);
+            snprintf(g->idle,sizeof g->idle,"pointdrop-idle-%s",canonical);
+            snprintf(g->held,sizeof g->held,"pointdrop-held-%s",canonical);
+            g->idle_atom=XInternAtom(d,g->idle,0);
+            g->held_atom=XInternAtom(d,g->held,0);
+        }
+        a->group=group;a->atom=XInternAtom(d,a->name,0);
+    }
+    /* Every canonical name must be an actual alias of the group. */
+    for(int i=0;i<ng;++i){
+        int found=0;
+        for(int j=0;j<na;++j)if(aliases[j].group==i && !strcmp(aliases[j].name,groups[i].canonical))found=1;
+        if(!found){XCloseDisplay(d);return 2;}
     }
     Cursor check=XcursorFilenameLoadCursor(d,argv[3]);
     if(!check){fprintf(stderr,"Could not load pressed cursor.\n");XCloseDisplay(d);return 3;}
@@ -159,7 +190,7 @@ int main(int argc,char **argv){
     Window root=XDefaultRootWindow(d),root_return,child;
     int rx,ry,wx,wy,last=0,armed=0,failed=0;
     unsigned int mask;
-    if(!apply_state(d,argv[2],n,aliases,0)){XCloseDisplay(d);return 3;}
+    if(!apply_state(d,argv[2],ng,groups,na,aliases,0,-1)){XCloseDisplay(d);return 3;}
     XFixesSelectCursorInput(d,root,DISPLAY_CURSOR_NOTIFY_MASK);
     XSync(d,0);
     puts("READY");fflush(stdout);
@@ -170,19 +201,19 @@ int main(int argc,char **argv){
             /* Ignore an already-held activation click until released. */
             if(!armed){if(!pressed)armed=1;}
             else if(pressed!=last){
-                if(!apply_state(d,pressed?argv[3]:argv[2],n,aliases,pressed)){failed=1;break;}
+                if(!apply_state(d,pressed?argv[3]:argv[2],ng,groups,na,aliases,pressed,-1)){failed=1;break;}
                 last=pressed;
             }
         }
         /* Repair a newly loaded selected cursor even without a button change. */
-        int idx=repair_index(d,event_base,aliases,n,last);
-        if(idx>=0 && !apply_state(d,last?argv[3]:argv[2],1,&aliases[idx],last)){
+        int idx=repair_index(d,event_base,groups,ng,aliases,na,last);
+        if(idx>=0 && !apply_state(d,last?argv[3]:argv[2],ng,groups,na,aliases,last,idx)){
             failed=1;break;
         }
         nanosleep(&interval,NULL);
     }
     /* Restore idle on every graceful exit, even if the click was held. */
-    if(!apply_state(d,argv[2],n,aliases,-1))failed=1;
+    if(!apply_state(d,argv[2],ng,groups,na,aliases,-1,-1))failed=1;
     XCloseDisplay(d);
     return failed?3:0;
 }

@@ -97,6 +97,11 @@ class ReactiveTests(unittest.TestCase):
         old=self.project.add_image(Image.new("RGBA",(32,32),"red"),"Old")
         self.project.add_image(Image.new("RGBA",(32,32),"green"),"Extra")
         self.project.set_pressed(Image.new("RGBA",(32,32),"blue"),"Cat")
+        # Undo retains the former frames until the app closes.
+        self.assertTrue(self.project.undo_frames())
+        self.assertEqual([f["name"] for f in self.project.data["frames"]],["Old","Extra"])
+        self.project.set_pressed(Image.new("RGBA",(32,32),"blue"),"Cat")
+        self.project.discard_history()
         reopened=ReactiveProject(self.root)
         self.assertEqual([f["name"] for f in reopened.data["frames"]],["Cat"])
         self.assertEqual(len(list(reopened.assets.glob("*.png"))),1)
@@ -123,6 +128,11 @@ class ReactiveTests(unittest.TestCase):
                               capture_output=True,text=True,timeout=5)
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn("READY",result.stdout)
+        grouped=subprocess.run([str(helper),"--run","idle","active","left_ptr=left_ptr","default=left_ptr"],
+                               capture_output=True,text=True,timeout=5,
+                               env=dict(os.environ,POINTDROP_TEST_GROUPED="1"))
+        self.assertEqual(grouped.returncode,0,grouped.stderr)
+        self.assertIn("READY",grouped.stdout)
         restore=subprocess.run([str(helper),"--refresh-theme","Mint-Y","24","left_ptr","left_ptr","default","left_ptr"],
                                capture_output=True,text=True,timeout=5)
         self.assertEqual(restore.returncode,0,restore.stderr)
@@ -140,7 +150,11 @@ class ReactiveTests(unittest.TestCase):
         self.assertEqual(self.lib.data["roles"]["Link"],self.key)
     def test_invalid_roles(self):
         with self.assertRaises(ValueError):self.project.set_roles(["Unknown"])
-        with self.assertRaises(ValueError):self.project.set_roles(["Normal","Link","Text","Move","Busy"])
+        from pointdrop.core import ROLES
+        self.project.set_roles(list(ROLES))
+        self.assertEqual(len(self.project.selected_roles()),16)
+        self.assertEqual(len(self.project.native_aliases()),63)
+        self.assertIn("default=left_ptr",self.project.native_aliases())
         self.project.set_roles([])
         with self.assertRaises(ValueError):self.project.aliases()
     def test_native_helper_state(self):

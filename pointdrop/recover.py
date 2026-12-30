@@ -1,9 +1,11 @@
 """Restore a Point Drop user's cursor theme without opening GTK."""
+from .security import protect_runtime
 from .core import Library,apply,refresh_system_cursors,cleanup_generated_themes,xfce_get
 from .reactive import ReactiveProject,ReactiveController
 from .profile import ProfileLock
 
 def main():
+    protect_runtime()
     with ProfileLock():
         lib=Library()
         ReactiveController(ReactiveProject(lib.path)).stop()

@@ -14,7 +14,7 @@ cd PointDrop
 docker compose up -d --build --wait
 ```
 
-On the host, open [Point Drop Browser Studio](http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale). Click Connect if prompted. The original GTK editor runs inside the virtual display.
+On the host, open [Point Drop Browser Studio](http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale). Click Connect if prompted. The v1.1.0 GTK editor (keep/remove cutouts and the 128-frame reactive queue) runs inside the virtual display.
 
 ## Access from another computer
 

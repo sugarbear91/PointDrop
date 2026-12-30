@@ -1,6 +1,6 @@
 # Point Drop — user guide
 
-Detailed offline reference for the Linux edition. The application version is 1.0.0 (release candidate until the remaining publication gates pass).
+Detailed offline reference for the Linux edition. The application version is 1.1.0.
 
 ## Install / update
 
@@ -10,7 +10,7 @@ Stop reactive and close the previous Point Drop window. Download the amd64 .deb 
 
 ```sh
 cd ~/Downloads
-sudo apt install ./PointDrop-Linux-v1.0.0-amd64.deb && pointdrop
+sudo apt install ./PointDrop-Linux-v1.1.0-amd64.deb && pointdrop
 ```
 
 APT resolves missing dependencies from the configured Linux repositories; installation may require internet and administrator approval. The actual app runs as a normal user and requires no network after installation. On first launch the command migrates the old ZIP-generated launcher (retaining a backup) to avoid shadowing the new system package. It does not delete your collection or previous app files. The Debian package installs application files under /usr/lib/pointdrop; user data remains under the same XDG data location. This is not a self-contained offline installer for a fresh machine. The development package lifecycle was tested in an isolated dpkg root with dependency resolution bypassed only for that test; a real fresh Mint machine still needs validation.
@@ -26,12 +26,12 @@ pointdrop --doctor
 
 The version and doctor commands do not change cursor settings, start the background helper, or create a personal library. The doctor checks Python, Pillow, GTK/Cairo, the native helper, XFCE settings command and the current X11 session. When run in a terminal outside a desktop session, the three session checks may fail even when installation is correct. Use `pointdrop --check-install` for component checks only. ZIP users can use `sh launch.sh --doctor` in the extracted or installed folder. Run the application and restoration commands as the normal desktop user, never with sudo.
 
-For release integrity, download the matching SHA256SUMS text file alongside the desired installer and run `sha256sum --ignore-missing -c PointDrop-v1.0.0-SHA256SUMS.txt` from Downloads. A matching checksum detects corruption or mismatch with this manifest; it is not a digital signature or proof of publisher identity.
+For release integrity, download the matching SHA256SUMS text file alongside the desired installer and run `sha256sum --ignore-missing -c PointDrop-v1.1.0-SHA256SUMS.txt` from Downloads. A matching checksum detects corruption or mismatch with this manifest; it is not a digital signature or proof of publisher identity.
 
 ### ZIP / existing installation workflow
 
-1. Close Point Drop. If an earlier v0.3 engine is running, stop it first.
-2. Extract the ZIP, open the new PointDrop-1.0.0 folder in a terminal.
+1. Close Point Drop. Stop any active reactive engine first.
+2. Extract the ZIP, open the new PointDrop-1.1.0 folder in a terminal.
 3. Run:
 
 ```sh
@@ -74,33 +74,28 @@ Point Drop now removes obsolete generated theme folders after successfully verif
 ## Precision editing
 
 - Import an image using Browse, Paste image, or drag and drop. New cursor starts a fresh edit.
-- Drag the horizontal divider to resize the workspace; editing controls below can scroll. The divider position is saved when closing the app.
+- Drag the horizontal divider to resize the workspace; a guide follows the pointer, and the workspace resizes on release to avoid redraw lag. Editing controls below can scroll. The divider position is saved when closing the app.
 - **Ctrl + scroll:** zoom into/out of the image around the pointer, from fit view up to 12×. The saved source and cursor dimensions do not change.
 - **Middle mouse drag:** pan the enlarged view. **Fit view:** reset zoom and pan.
 - **Right-click inside the editor:** undo the previous alteration. In an unfinished outline, undo the most recent point instead. Right-click is not a global hotkey.
-- **Outline subject:** click successive points around the object; finish with Finish outline or double-click. Clear outline resets it.
+- **Cut out to keep / Cut out to remove:** click successive points. A connecting line follows the cursor; the closing edge is shown as a dashed guide. Click Apply (at least three points) to keep the inside or delete the inside. Clear points resets it; right-click undoes one point. Edges remain hard and jagged; no AI, magic eraser or color tolerance.
 - **Erase:** change the brush diameter (4–120 editor-screen pixels), hover to see its ring, then drag. Each stroke is one undoable edit.
 - **Click point:** set the exact hotspot on the full-resolution image. Selecting a different hotspot is now undoable.
 - **Crop, Rotate, Enhance, Trim:** existing tools. Output sizes remain 16–256 px.
 - Undo uses disk-backed history; new imports, starting another cursor or closing the app clears the history. The size dropdown is still independent of Undo.
 
-## Reactive cursor roles (experimental)
-1. Create and save an idle cursor at 96 px or smaller.
-2. Create and save one or more active-frame cursors, or prepare a GIF.
-3. Open **Reactive** in the sidebar. Click **Choose roles** and check up to four roles; Normal is selected by default. Choose the idle cursor in **Released (0)**.
-4. Choose the desired held image in **Held (1)** and click **Set held cursor**. This replaces any previous frame sequence. For optional multi-frame animation, use Add animation frame or Import GIF. Reorder or remove frames as needed.
-5. Hold **Hold to preview** with the left mouse button to test; release to return to idle.
-6. Click **Enable reactive pointer**. This assigns the selected idle image to each checked role, retains previously enabled static roles if a Point Drop theme is active, and starts one native helper. Selected roles share one released/held pair; independent pairs per role are future work. Changing checks requires re-enabling; previously assigned idle images remain as static cursors until changed in Cursor roles.
-7. Hold left-click over desktop/application areas using a named normal cursor. Release returns to idle. Some applications may need reopening.
-8. **Stop reactive** stops the helper and returns to the selected static idle cursor. **Restore original** in Cursor roles stops the helper and restores the original system cursor theme.
+## Reactive cursor roles
+1. Create and save a released (idle) cursor at 96 px or smaller.
+2. Open **Reactive** and choose the released cursor. Select a saved cursor and **Use only** to replace the held sequence, or **Append** to add it. Use **Images…** to add multiple static files, or **GIF…** for animated imports.
+3. Each thumbnail shows the frame and effective timing. Click to select; Ctrl-click toggles, Shift-click selects a range, drag empty thumbnail space to marquee-select, Ctrl+A selects all. Drag the grip to reorder selected frames, or use Earlier/Later. Delete removes selected frames; Clear all empties the queue. Undo restores up to 12 recent reactive edits.
+4. Use **Timing…** to set selected frames, **All timing…** for the whole queue, and Speed % for playback. Delays are bounded to 25–2000 ms; no fades. Playback continuously loops while left-click is held.
+5. The queue supports 128 held frames, each at up to 96 px. If a GIF exceeds the cap or remaining queue capacity, choose Fit (sample evenly and preserve grouped timing where possible), Keep first, or Cancel. Imports are bounded to 50 MB, 1024 GIF source frames and 120 million decoded source pixels; excessive inputs are declined. Normal static cursors support up to 256 px.
+6. Open **Reactive roles**; any or all 16 Linux roles may share the same sequence. Select all/Deselect all are shortcuts. Click **Start reactive**. Live cursor changes are applied once the engine is enabled; no auto-enable on import or login.
+7. Hold left-click over named desktop/application cursors; release returns to the released frame. Closing Point Drop leaves the opt-in helper running. Reopen Point Drop and click **Stop** to return to the original system cursor theme; saved assignments and artwork remain. **Restore original** in Cursor roles also stops reactive.
 
-The helper uses XQueryPointer's left-button mask and XFixes named-cursor replacement. It does not grab input, synthesize clicks, read typed keys, use elevated privileges, run a Python background service, access the internet, or start automatically at login. Closing the editor leaves the opt-in helper running; reopen Point Drop to stop it. Do not change XFCE themes externally while the helper is active. If the helper crashes, reapply cursor roles or restore the original theme.
+The helper uses XQueryPointer and XFixes, grouping aliases by logical role and allowing Xcursor to animate the frame loop. It does not grab input, synthesize clicks, read typed keys, use elevated privileges, run a Python background service or access the internet. Brief clicks may be missed during 20 ms polling. Applications with unnamed/custom or cached cursors may not react; reopen such applications if necessary. Stop reactive before changing XFCE themes externally. Wayland is unsupported. Virtual X11 and GTK tests are distinct from physical Mint desktop testing.
 
-**Important limitations:** this is experimental X11 system integration, tested by the maintainer on one Mint desktop; independent desktop testing remains pending. Named X11 cursor aliases must be available; some applications using custom/unnamed cursors may not react. Very brief clicks shorter than the 20 ms polling interval can be missed. The helper now monitors XFixes cursor-change notifications and repairs a newly loaded selected named cursor without waiting for another click, but this has only been verified with a simulated X11 browser-cache scenario. Unselected roles remain static. The active sequence repeats while held; a one-shot release animation and other mouse buttons are not implemented. Wayland is not supported. Other OS adapters are future work.
-
-To keep resources bounded, active sequences have at most 32 frames at up to 96 px; standard non-reactive cursors still support 256 px. GIF timing is retained by default (bounded to 25–2000 ms) with an optional speed slider. All frames share the idle hotspot. A large GIF exceeding the frame cap is rejected rather than silently truncated. Export active animation writes a native looping Xcursor file; the click-trigger behavior requires the helper.
-
-The current reactive sequence is saved locally. Use **Export package** in Reactive to save a portable .pdropanime animation, or **Import package** to load one. Loading an animation never enables it automatically; if replacing a configured sequence, the UI asks for confirmation, and the engine is stopped after a successful import. Imported images, metadata, frames, shared roles and speed are platform-neutral (no native X11 resource identifiers or absolute system paths). The native Xcursor export is separate.
+Use **Export animation** or **Import…** for .pdropanime packages. Loading never enables automatically. The current sequence is saved locally. Older versions with a 32-frame cap cannot import longer sequences. Windows does not support Linux-only cursor role names; use common roles when transferring. Export native creates a looping Xcursor file; click-triggered use requires the helper.
 
 ## Cursor management
 - Save cursor creates a new item, Save changes updates the same item and preserves role assignments, Save as copy deliberately creates a distinct copy. Reapply checked roles after ordinary edits.
@@ -114,17 +109,17 @@ The current reactive sequence is saved locally. Use **Export package** in Reacti
 
 - New installations on a fresh user account start with an empty library and no configured reactive frames. Upgrades keep that account's existing collection. Neither release package contains personal cursor images, saved role assignments, or reactive projects.
 - The library is stored in `$XDG_DATA_HOME/pointdrop` (normally `~/.local/share/pointdrop`). The directory must be owned by the user and not a symbolic link; Point Drop sets its access mode to 0700. JSON updates use private temporary files and atomic replacement.
-- Imports validate archive names, entry counts, file sizes, manifests and PNG dimensions. Archive paths are never extracted to disk. Sets are staged privately on disk before committing and rolled back on ordinary write failure. Sets are limited to 100 MB (archive and uncompressed ZIP contents), 1001 entries, and 64 million decoded pixels; animations to 20 MB and 32 held frames. Oversized sets can be shared as individual cursors instead.
+- Imports validate archive names, entry counts, file sizes, manifests and PNG dimensions. Archive paths are never extracted to disk. Sets are staged privately on disk before committing and rolled back on ordinary write failure. Sets are limited to 100 MB (archive and uncompressed ZIP contents), 1001 entries, and 64 million decoded pixels; animations to the validated archive limit and 128 held frames. Oversized sets can be shared as individual cursors instead.
 - Image imports and portable exports strip embedded image metadata such as camera GPS tags. The visible image and user-chosen cursor names remain part of a shared cursor package. Existing source photographs are not modified; old portable exports must be exported again to remove embedded metadata.
 - Native helper built with stack protection, fortified library calls, PIE and full RELRO. Code inspection found no network client, telemetry, dynamic execution of package content, or automatic engine startup. This is not a full security audit; malicious image parser inputs, X11's shared session model, resource exhaustion, concurrent instances and dependency vulnerabilities remain possible. Keep distribution packages and system libraries updated. Do not run Point Drop as root.
-- A public release still needs clean-machine testing, dependency advisory checks, and signed releases from a trusted distribution location.
+- Official builds have signed GitHub provenance; keep distro dependencies patched. The app disables unused Pillow integer arithmetic inside its own process for GHSA-rr9w-vmjp-9cg9 without replacing any system files. The SECURITY.json build inventory is not a full CVE audit. Physical clean-machine testing remains pending.
 
 ## Performance and stability (v0.6.0)
 
 - Full-resolution eraser strokes are unchanged. Only the small cursor preview is coalesced to at most 25 updates per second during a drag, with the final preview refreshed on release.
 - The editor draws the checkerboard using one repeated tile. Library thumbnails are cached up to 128 entries (about 1.13 MiB of raw 48px RGBA pixels, plus overhead); revisions and file timestamps invalidate changed entries. Full-resolution masters are not retained in the thumbnail cache.
 - Native Xcursor encoding uses Pillow's compiled premultiplied-alpha conversion with a compatibility fallback to the original Python loop. An exhaustive 256 × 256 test covering every channel/alpha pair verified identical bytes. A synthetic development-machine benchmark of 30 256px cursor conversions took about 0.99 seconds using the old pixel loop versus 0.014 seconds for the new full encoding path. This measures encoding only, not desktop cursor movement or whole-app speed. Target-machine latency, RAM and CPU savings are not yet measured.
-- GIF imports commit all frames in one manifest write, reject sequences exceeding the existing 32-frame cap, and roll back on ordinary write failure. No-op reactive settings and cursor assignments avoid disk writes. Cursor creation/deletion, frame removal/reordering/clear and role assignments now better preserve the old state on normal save failures; this does not guarantee recovery from power loss or concurrent app instances.
+- GIF imports commit selected or fitted frames in one manifest write, and roll back on ordinary write failure. No-op reactive settings and cursor assignments avoid disk writes. Cursor creation/deletion, frame removal/reordering/clear and role assignments now better preserve the old state on normal save failures; this does not guarantee recovery from power loss or concurrent app instances.
 - The 256px window-border flicker remains a known, unverified X11 compatibility issue. Normal cursor sizes, existing UI, storage formats, and helper behavior have not been intentionally changed.
 
 ## Distribution readiness (v0.7.0)

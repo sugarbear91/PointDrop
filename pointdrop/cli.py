@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 from . import __version__
+from .security import protect_runtime, verify_runtime
 
 HELPER=Path(__file__).with_name("pointdrop-reactive")
 PACKAGES="python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil xfconf libx11-6 libxfixes3 libxcursor1"
@@ -22,6 +23,7 @@ def installation_checks():
     checks=[]
     checks.append((sys.version_info >= (3,9),"Python 3.9 or newer ("+platform.python_version()+")"))
     try:
+        protect_runtime()
         import PIL
         from .core import LANCZOS, canvas_image
         from PIL import Image
@@ -36,6 +38,8 @@ def installation_checks():
     except Exception:
         checks.append((False,"GTK 3, PyGObject and Cairo"))
     checks.append((bool(shutil.which("xfconf-query")),"XFCE settings command"))
+    try: checks.append((verify_runtime(),"Unused Pillow integer division/modulo disabled in Point Drop"))
+    except (ImportError,RuntimeError): checks.append((False,"Pillow arithmetic protection"))
     checks.append((HELPER.is_file() and command_ok([str(HELPER),"--self-test"]),"Native cursor helper and X11 libraries"))
     return checks
 
@@ -84,6 +88,7 @@ def main(argv=None):
         except (OSError,ValueError,RuntimeError) as exc:print(str(exc),file=sys.stderr);return 1
         return 0
     try:
+        protect_runtime()
         from .app import main as gui_main
         from gi.repository import Gtk
     except (ImportError,ValueError) as exc:

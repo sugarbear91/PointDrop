@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 — Windows feature parity for Linux
+
+- Manual hard-edge keep/remove polygon cutouts with a connected outline and explicit Apply; no AI, magic eraser or color tolerance.
+- Deferred workspace divider resize avoids repeated expensive editor redraw.
+- Reactive thumbnail queue, per-frame effective timing, bulk selection (including marquee), drag reorder, clear all and 12-step undo.
+- Up to 128 held frames, continuous held loop, bounded GIF fit/first/cancel and all 16 Linux roles. Native grouped X11 aliases reduce duplication.
+- Closing the editor keeps active cursors running; Stop and Restore original return to the original system theme.
+- Scoped Pillow runtime hardening, virtual GTK/X11 acceptance tests, dependency inventory and GitHub-attested release builds.
+- Keep existing cursor libraries and portable formats; older releases cannot read >32-frame sequences. Physical Mint acceptance remains separate.
+
+
 ## 1.0.0 — Linux release candidate
 
 - Final user documentation, troubleshooting and architecture reference; documentation also ships with the Debian package.

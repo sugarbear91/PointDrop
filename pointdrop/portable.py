@@ -101,7 +101,5 @@ def import_animation(project,lib,path):
         lib.data=old_lib
         if changed:lib.save()
         raise
-    for frame in old["frames"]:
-        try:(project.assets/(frame["id"]+".png")).unlink(missing_ok=True)
-        except OSError:pass # harmless orphan; the new manifest is committed
+    project.discard_history(old["frames"])
     return len(new_frames)

@@ -1,7 +1,7 @@
 # Point Drop product requirements
 
 ## Product direction
-Free, open source, personal use, offline-first. Linux Mint XFCE is the first target; Windows and macOS will follow. Minimalist sidebar with a prominent drop area, dark default and optional light mode. No account needed. Keep network-dependent features optional.
+Free, open source, personal use, offline-first. Linux Mint XFCE is the first target; Windows and macOS are separate native editions. Minimalist sidebar with a prominent drop area, dark default and optional light mode. No account needed. Keep network-dependent features optional.
 
 ## Requirements
 - Import typical local images, clipboard screenshots and drag-and-drop.
@@ -13,7 +13,7 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 - Export individual cursors and portable collection backups. Support offline USB transfer.
 - Keep the existing small Quick Panel, without expanded widgets. Local editor shortcuts: Ctrl+scroll and right-click undo.
 - Optional action-triggered animations; no full-theme management.
-- No automatic background removal in the current scope; enhancement remains offline.
+- No automatic background removal, AI, magic eraser or color tolerance in the current scope; enhancement remains offline.
 
 ## Release ladder
 - 0.1: First working source build, static editing, role assignment, native Xcursor output, collection portability. Validate on user's Linux Mint desktop.
@@ -29,9 +29,10 @@ Free, open source, personal use, offline-first. Linux Mint XFCE is the first tar
 - 0.6.0: Coalesced preview refreshes, tiled checkerboard, bounded thumbnails, faster byte-identical Xcursor encoding, batched GIF import, and save-failure rollback. Target-device performance test pending.
 - 0.7.0: Read-only installation diagnostics, Pillow 9.0 compatibility fallback, ZIP preflight and safe uninstall, Debian file integrity manifest, SHA-256 release hashes, isolated lifecycle checks. Real clean Mint desktop and APT dependency resolution remain required. Avoid new categories or independent pairs unless clearly justified. A public release URL and fully offline fresh-machine dependency installation still require distribution work.
 - 0.9: Beta candidate with one-command release packaging, source-commit build information, CI candidate artifacts, and an explicit desktop acceptance checklist. Public beta remains pending clean-machine testing and maintainer approval.
-- 1.0: Final Linux release candidate; user guide, support and architecture documentation, draft release workflow. User accepted v0.9 on the original Mint laptop. Independent clean-machine validation, signing decision and publication approval remain required.
-- 2.0: Windows adapter and cursor formats; preserve portable collection.
-- 3.0: Investigate macOS cursor modification restrictions, then implement supported features.
-- Later: optional cross-device syncing, independent of the local application.
+- 1.0: Final Linux release candidate; user guide, support and architecture documentation, draft release workflow. User accepted v0.9 on the original Mint laptop. Historical release candidate, superseded by v1.1.0.
+- 1.1: Windows parity with cutout modes, deferred divider, 128-frame reactive queue, all 16 Linux roles and signed provenance.
+- Next: hands-on Mint acceptance and measured older-laptop performance; address named/unnamed X11 cursor compatibility where possible.
+- Cross-platform: maintain separate native adapters; revisit macOS parity independently.
+- Later: refine offline portable interchange; no network dependency planned.
 
 - 0.8.0: Single-writer profile lock, non-destructive validation of saved metadata, missing-image handling and bounded XFCE calls. No new dependencies or portable format changes. Clean Mint desktop testing remains a release gate.

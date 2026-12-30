@@ -35,7 +35,7 @@ int XNextEvent(Display *d,Event *e){(void)d;memset(e,0,sizeof *e);e->cursor.type
 Display *XOpenDisplay(const char *s){(void)s;return &display;}
 int XCloseDisplay(Display *d){
     (void)d;if(visible[0]!=0||visible[1]!=0||visible[2]!=9||
-    strcmp(names[0],"left_ptr")||strcmp(names[1],"default"))abort();
+    strcmp(names[0],"left_ptr")||strcmp(names[1],getenv("POINTDROP_TEST_GROUPED")?"left_ptr":"default"))abort();
     return 0;
 }
 XID XDefaultRootWindow(Display *d){(void)d;return 1;}

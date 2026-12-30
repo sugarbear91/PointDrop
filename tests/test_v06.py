@@ -59,12 +59,10 @@ class PerformanceTests(unittest.TestCase):
         self.assertNotIn(("id",1),cache.entries)
         self.assertEqual(len(cache.entries),2)
 
-    def test_nonreactive_navigation_clears_timer_without_loading_images(self):
-        app=SimpleNamespace(reactive_timer=9,reactive_preview_frames=[1],lib=Mock(),reactive_project=Mock())
-        with patch("pointdrop.app.GLib.source_remove") as remove:
-            PointDrop.stop_reactive_preview(app,False)
-        remove.assert_called_once_with(9)
-        self.assertEqual(app.reactive_preview_frames,[])
+    def test_nonreactive_navigation_cancels_frame_drag_without_loading_images(self):
+        app=SimpleNamespace(frame_grid=Mock(),stack=Mock(),nav_buttons={},lib=Mock(),reactive_project=Mock())
+        PointDrop.navigate(app,"settings")
+        app.frame_grid.cancel_drag.assert_called_once_with()
         app.lib.image.assert_not_called()
         app.reactive_project.frame_image.assert_not_called()
 
