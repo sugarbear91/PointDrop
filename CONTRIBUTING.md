@@ -1,13 +1,13 @@
 # Contributing to Point Drop
 
-Point Drop is an MIT-licensed, offline-first cursor creator. The current supported development target is 64-bit Linux Mint XFCE on X11. Keep changes small, maintainable and mindful of older hardware. Windows and macOS ports are planned.
+Point Drop is an MIT-licensed, offline-first cursor creator. The current supported development target is 64-bit Linux Mint XFCE on X11. Keep changes small, maintainable and mindful of older hardware. Windows and macOS are maintained in separate repositories.
 
 ## Development setup
 
 Install dependencies on Mint/Ubuntu using your normal package manager:
 
 ```sh
-sudo apt install git build-essential python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil xfconf libx11-dev libxfixes-dev libxcursor-dev
+sudo apt install git build-essential python3-gi python3-gi-cairo gir1.2-gtk-3.0 python3-pil xfconf libx11-dev libxfixes-dev libxcursor-dev xvfb xauth libxtst6 zip unzip
 git clone https://github.com/sugarbear91/PointDrop.git
 cd PointDrop
 sh native/build.sh
@@ -29,6 +29,6 @@ Do not commit personal cursor collections, screenshots with identifying informat
 
 ## Testing
 
-Automated tests cover image editing, local storage, portable imports, profile lock and simulated native cursor state. Live XFCE cursor integration, display behavior and clean-machine installations still require manual testing. See [release testing](docs/RELEASE-TESTING.md).
+Automated tests cover image editing, local storage, portable imports, profile lock and simulated native cursor state. CI also exercises actual GTK widgets and the native helper on an isolated Xvfb X11 display using `POINTDROP_CI_DESKTOP=1 xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -v`. Physical XFCE cursor behavior and clean-machine installations still require manual testing. See [release testing](docs/RELEASE-TESTING.md).
 
 See the [community expectations](CODE_OF_CONDUCT.md), [architecture](docs/ARCHITECTURE.md) and [release procedure](docs/RELEASING.md).

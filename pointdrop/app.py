@@ -11,11 +11,15 @@ from PIL import Image,ImageDraw,ImageEnhance
 from .core import LANCZOS, Library, ROLES, load_image, canvas_image, suggest_hotspot, apply, encode_xcursor, map_hotspot, trim_transparency, polygon_cutout, EditHistory, erase_stroke, atomic_json, cleanup_generated_themes, refresh_system_cursors, xfce_get
 
 from .viewport import Viewport, image_point, brush_radius
-from .reactive import ReactiveProject, ReactiveController, MAX_FRAMES, MAX_SIZE, MAX_ROLES
+from .reactive import ReactiveProject, ReactiveController, MAX_FRAMES, MAX_SIZE, MAX_ROLES, read_gif
+from .frame_grid import FrameGrid
+from .deferred_paned import DeferredPaned
 from .portable import PACKAGE_SUFFIXES, export_animation, import_animation, with_suffix
 from .appearance import style, install_appearance, set_dark, navigation_button
 from . import __version__
 from .profile import ProfileLock
+
+CUTOUT_MODES=("Cut out to keep","Cut out to remove")
 
 def button(text,callback,primary=False):
     b=style(Gtk.Button(label=text),"pd-action")
@@ -129,7 +133,7 @@ class Editor(Gtk.DrawingArea):
         if self.start and self.end and mode=="Crop":
             a,b=self.start;c,d=self.end;cr.set_source_rgb(.2,.8,.55);cr.set_line_width(2)
             cr.rectangle(x+min(a,c)*ww/iw,y+min(b,d)*hh/ih,abs(a-c)*ww/iw,abs(b-d)*hh/ih);cr.stroke()
-        if self.outline and mode=="Outline subject":
+        if self.outline and mode in CUTOUT_MODES:
             coords=[(x+(a+.5)*ww/iw,y+(b+.5)*hh/ih) for a,b in self.outline]
             cr.set_source_rgb(.15,.95,.6);cr.set_line_width(2)
             cr.move_to(*coords[0])
@@ -176,11 +180,11 @@ class Editor(Gtk.DrawingArea):
             if next_hotspot!=self.app.hotspot and self.app.push():
                 self.app.hotspot=next_hotspot;self.app.refresh(False)
         elif mode=="Crop":self.start=self.end=p;self.queue_draw()
-        elif mode=="Outline subject":
-            # A double-click completes the outline without adding a duplicate vertex.
-            if e.type==Gdk.EventType.DOUBLE_BUTTON_PRESS:
-                self.app.finish_outline()
-            else:self.outline.append(p);self.app.update_undo_controls();self.queue_draw()
+        elif mode in CUTOUT_MODES:
+            # Apply is always explicit; ignore the extra double-press event.
+            if e.type!=Gdk.EventType.DOUBLE_BUTTON_PRESS:
+                if not self.outline or self.outline[-1]!=p:self.outline.append(p)
+                self.app.update_undo_controls();self.queue_draw()
         elif mode=="Erase":
             if self.app.push():
                 self.start=p;self.hover=p;self.app.erase(p,self.brush_radius())
@@ -210,8 +214,8 @@ class Editor(Gtk.DrawingArea):
 
 class PointDrop(Gtk.Window):
     def __init__(self):
-        super().__init__(title="Point Drop"); self.set_default_size(980,680); self.set_size_request(760,600)
-        self.lib=Library();self.reactive_project=ReactiveProject(self.lib.path);self.reactive_ctl=ReactiveController(self.reactive_project);self.reactive_timer=None;self.reactive_preview_frames=[];self.reactive_preview_index=0;self.source=None;self.history=EditHistory();self.edit_key=None;self.hotspot=(0,0);self.last_size=48;self.quick_window=None;self.dark=True
+        super().__init__(title="Point Drop"); self.set_default_size(980,680); self.set_size_request(890,575)
+        self.lib=Library();self.reactive_project=ReactiveProject(self.lib.path);self.reactive_ctl=ReactiveController(self.reactive_project);self.source=None;self.history=EditHistory();self.edit_key=None;self.hotspot=(0,0);self.last_size=48;self.quick_window=None;self.dark=True
         self.preview_timer=None;self.thumbnails=ThumbnailCache()
         self.ui_path=self.lib.path/"ui.json"
         try:self.ui_prefs=json.loads(self.ui_path.read_text())
@@ -239,12 +243,13 @@ class PointDrop(Gtk.Window):
             page=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10);page.set_border_width(16)
             # Scroll the longer reactive/settings layouts rather than increase
             # the entire application's minimum size on small laptop displays.
-            if n in ("reactive","settings"):
+            if n=="settings":
                 shell=scrolled(page);shell.set_min_content_height(120);self.stack.add_named(shell,n)
             else:self.stack.add_named(page,n)
             setattr(self,n+"_page",page)
         self.build_create();self.build_library();self.build_roles();self.build_reactive();self.build_settings();self.navigate("create")
         self.connect("destroy",self.on_destroy)
+        self.connect("key-press-event",self.key_pressed)
     def message(self,msg,error=False):
         d=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.ERROR if error else Gtk.MessageType.INFO,buttons=Gtk.ButtonsType.OK,text=str(msg));d.run();d.destroy()
     def attempt(self,fn):
@@ -256,7 +261,7 @@ class PointDrop(Gtk.Window):
         if save:d.set_do_overwrite_confirmation(True);d.set_current_name(default or "cursor")
         p=d.get_filename() if d.run()==Gtk.ResponseType.OK else None;d.destroy();return p
     def navigate(self,n):
-        if n!="reactive":self.stop_reactive_preview(update_images=False)
+        if n!="reactive":self.frame_grid.cancel_drag()
         if n=="reactive":self.update_reactive()
         if n=="library":self.update_library()
         if n=="roles":self.update_roles()
@@ -267,12 +272,18 @@ class PointDrop(Gtk.Window):
             else:context.remove_class("pd-current")
     def on_destroy(self,*_):
         self.cancel_preview()
-        if self.reactive_timer is not None:GLib.source_remove(self.reactive_timer);self.reactive_timer=None
+        self.reactive_project.discard_history()
         try:
             self.ui_prefs["editor_split"]=self.editor_split.get_position()
             atomic_json(self.ui_path,self.ui_prefs)
         except OSError:pass
         self.history.close();Gtk.main_quit()
+    def key_pressed(self,_,event):
+        if event.state&Gdk.ModifierType.CONTROL_MASK and event.keyval in (Gdk.KEY_z,Gdk.KEY_Z):
+            page=self.stack.get_visible_child_name()
+            if page=="reactive":self.reactive_undo();return True
+            if page=="create":self.undo();return True
+        return False
     def build_create(self):
         p=self.create_page
         self.edit_title=heading("Create a new cursor");self.edit_title.set_ellipsize(Pango.EllipsizeMode.END)
@@ -285,7 +296,8 @@ class PointDrop(Gtk.Window):
         tools_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
         tools_scroll=scrolled(tools_box);tools_scroll.set_min_content_height(130)
         self.editor_split.pack2(tools_scroll,resize=False,shrink=False)
-        p.pack_start(self.editor_split,True,True,0)
+        self.deferred_split=DeferredPaned(self.editor_split)
+        p.pack_start(self.deferred_split,True,True,0)
         position=self.ui_prefs.get("editor_split",300)
         self.editor_split.set_position(max(120,position) if type(position)==int else 300)
         p=tools_box
@@ -294,7 +306,7 @@ class PointDrop(Gtk.Window):
         for size in (16,24,32,48,64,96,128,192,256):self.size.append_text(str(size))
         self.size.set_active(3);self.size.connect("changed",lambda *_:self.resize_cursor())
         self.mode=Gtk.ComboBoxText()
-        for mode in ("Click point","Crop","Erase","Outline subject"):self.mode.append_text(mode)
+        for mode in ("Click point","Crop","Erase",*CUTOUT_MODES):self.mode.append_text(mode)
         self.mode.set_active(0);self.mode.connect("changed",lambda *_:self.mode_changed())
         self.status=muted("Choose or drop a local image to begin.");self.status.set_line_wrap(True)
         self.undo_button=button("Undo (0)",self.undo);self.undo_button.set_sensitive(False)
@@ -306,8 +318,8 @@ class PointDrop(Gtk.Window):
         self.brush.connect("value-changed",lambda *_:self.editor.queue_draw())
         self.brush_row=hbox(label("Eraser diameter (px)"),self.brush)
         p.pack_start(self.brush_row,False,False,0)
-        self.outline_button=button("Finish outline",self.finish_outline)
-        self.cancel_outline=button("Clear outline",self.clear_outline)
+        self.outline_button=button("Apply",self.finish_outline,primary=True)
+        self.cancel_outline=button("Clear",self.clear_outline)
         self.outline_row=hbox(self.outline_button,self.cancel_outline)
         p.pack_start(self.outline_row,False,False,0)
         self.help_text=muted("Click the desired hotspot on the full-resolution image.")
@@ -336,14 +348,14 @@ class PointDrop(Gtk.Window):
     def mode_changed(self):
         self.editor.reset(keep_view=True)
         mode=self.mode.get_active_text()
-        tips={"Click point":"Click the desired hotspot on the full-resolution image.","Crop":"Drag a box around the area to keep.","Erase":"Set the brush size, then drag. The white ring shows what will be erased.","Outline subject":"Click around the subject, then Finish outline. Right-click undoes a point."}
+        tips={"Click point":"Click the desired hotspot on the full-resolution image.","Crop":"Drag a box around the area to keep.","Erase":"Set the brush size, then drag. The white ring shows what will be erased.","Cut out to keep":"Click points around the area to keep, then Apply.","Cut out to remove":"Click points around the area to erase, then Apply."}
         self.help_text.set_text(tips.get(mode,"")+"  Ctrl+scroll to zoom; middle-drag to pan; right-click to undo.")
         self.brush_row.set_visible(mode=="Erase")
-        self.outline_row.set_visible(mode=="Outline subject")
+        self.outline_row.set_visible(mode in CUTOUT_MODES)
         self.update_undo_controls()
     def update_undo_controls(self):
         count=len(self.history)
-        points=len(self.editor.outline) if self.mode.get_active_text()=="Outline subject" else 0
+        points=len(self.editor.outline) if self.mode.get_active_text() in CUTOUT_MODES else 0
         self.undo_button.set_label(f"Undo ({count})" if not points else f"Undo point ({points})")
         self.undo_button.set_sensitive(count>0 or points>0)
         self.outline_button.set_sensitive(points>=3);self.cancel_outline.set_sensitive(points>0)
@@ -354,7 +366,14 @@ class PointDrop(Gtk.Window):
         self.editor.outline=[];self.editor.queue_draw();self.update_undo_controls()
     def finish_outline(self):
         if self.source is None or len(self.editor.outline)<3:return
-        self.attempt(lambda:self.replace_source(polygon_cutout(self.source,self.editor.outline)))
+        def work():
+            keep=self.mode.get_active_text()==CUTOUT_MODES[0]
+            result=polygon_cutout(self.source,self.editor.outline,keep)
+            if keep:self.replace_source(result)
+            elif self.push():
+                # Remove keeps source dimensions and click point.
+                self.source=result;self.editor.reset(keep_view=True);self.refresh(False);self.update_undo_controls()
+        self.attempt(work)
     def trim(self):
         if self.source is not None:self.attempt(lambda:self.replace_source(trim_transparency(self.source)))
     def push(self):
@@ -364,7 +383,7 @@ class PointDrop(Gtk.Window):
             self.message("Unable to record Undo history; edit was not applied. "+str(exc),True);return False
         self.update_undo_controls();return True
     def undo(self):
-        if self.mode.get_active_text()=="Outline subject" and self.editor.outline:
+        if self.mode.get_active_text() in CUTOUT_MODES and self.editor.outline:
             self.editor.outline.pop();self.editor.queue_draw();self.update_undo_controls();return
         if len(self.history):
             def work():
@@ -603,60 +622,83 @@ class PointDrop(Gtk.Window):
         self.attempt(lambda:self.message(f"Removed {cleanup_generated_themes(xfce_get())} unused Point Drop themes. Saved cursors were not touched."))
     def build_reactive(self):
         p=self.reactive_page
-        p.pack_start(heading("Reactive pointer"),False,False,0)
-        desc=muted("Choose the released cursor (0), then set the held cursor (1). The held image appears only while the left button is down.")
-        desc.set_line_wrap(True);p.pack_start(desc,False,False,0)
+        p.set_spacing(7)
+        p.pack_start(heading("Reactive cursor"),False,False,0)
+        self.idle_combo=Gtk.ComboBoxText()
+        self.idle_combo.connect("changed",lambda *_:self.reactive_idle_changed())
+        row=Gtk.Box(spacing=8);row.pack_start(label("Released"),False,False,0)
+        row.pack_start(self.idle_combo,True,True,0);p.pack_start(row,False,False,0)
+        self.frame_summary=label("")
+        self.speed_scale=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,25,200,25)
+        self.speed_scale.set_digits(0);self.speed_scale.set_value(self.reactive_project.data["speed"])
+        self.speed_scale.set_size_request(130,-1);self.speed_scale.connect("value-changed",lambda c:self.reactive_speed(c))
+        row=Gtk.Box(spacing=8);row.pack_start(self.frame_summary,True,True,0)
+        row.pack_start(label("Speed %"),False,False,0);row.pack_start(self.speed_scale,False,False,0);p.pack_start(row,False,False,0)
+        self.frame_combo=Gtk.ComboBoxText()
+        row=Gtk.Box(spacing=5);row.pack_start(self.frame_combo,True,True,0)
+        for title,fn in (("Use only",self.reactive_set_pressed),("Append",self.reactive_add),("Images…",self.reactive_images),("GIF…",self.reactive_gif)):
+            row.pack_start(button(title,fn),False,False,0)
+        p.pack_start(row,False,False,0)
+        self.frame_grid=FrameGrid(self.frame_selection,self.reactive_reorder,self.reactive_remove,self.reactive_timing)
+        p.pack_start(self.frame_grid,True,True,0)
+        self.frame_buttons={}
+        row=Gtk.Box(spacing=4)
+        for title,fn in (("Earlier",lambda:self.reactive_move(-1)),("Later",lambda:self.reactive_move(1)),
+                         ("Timing…",self.reactive_timing),("All timing…",lambda:self.reactive_timing(True)),
+                         ("Delete",self.reactive_remove),("Clear all",self.reactive_clear),("Undo",self.reactive_undo)):
+            btn=button(title,fn);row.pack_start(btn,False,False,0);self.frame_buttons[title]=btn
+        p.pack_start(row,False,False,0)
         self.reactive_role_checks={}
-        self.reactive_role_menu=style(Gtk.MenuButton(label="Choose roles"),"pd-action")
-        pop=Gtk.Popover.new(self.reactive_role_menu);role_grid=Gtk.Grid(column_spacing=12,row_spacing=4);role_grid.set_border_width(12);pop.add(role_grid)
+        self.reactive_role_menu=style(Gtk.MenuButton(label="Reactive roles"),"pd-action")
+        pop=Gtk.Popover.new(self.reactive_role_menu)
+        role_grid=Gtk.Grid(column_spacing=12,row_spacing=4);role_grid.set_border_width(12);pop.add(role_grid)
         for i,role in enumerate(ROLES):
             check=Gtk.CheckButton(label=role);check.set_active(role in self.reactive_project.selected_roles())
             self.reactive_role_checks[role]=check;role_grid.attach(check,i%2,i//2,1,1)
             check.connect("toggled",self.reactive_roles_changed)
         role_grid.show_all();self.reactive_role_menu.set_popover(pop)
-        self.reactive_role_summary=muted("");self.reactive_role_summary.set_line_wrap(True)
-        role_row=Gtk.Box(spacing=8);role_row.pack_start(self.reactive_role_menu,False,False,0);role_row.pack_start(self.reactive_role_summary,True,True,0);p.pack_start(role_row,False,False,0)
+        p.pack_start(hbox(self.reactive_role_menu,button("Select all",lambda:self.choose_reactive_roles(True)),
+                          button("Deselect all",lambda:self.choose_reactive_roles(False))),False,False,0)
         self.update_role_summary()
-        self.idle_combo=Gtk.ComboBoxText();self.idle_combo.connect("changed",lambda *_:self.reactive_idle_changed())
-        self.frame_combo=Gtk.ComboBoxText()
-        row=Gtk.Box(spacing=8);row.pack_start(label("Released (0)"),False,False,0);row.pack_start(self.idle_combo,True,True,0);p.pack_start(row,False,False,0)
-        row=Gtk.Box(spacing=8);row.pack_start(label("Held (1)"),False,False,0);row.pack_start(self.frame_combo,True,True,0);row.pack_start(button("Set held cursor",self.reactive_set_pressed),False,False,0);p.pack_start(row,False,False,0)
-        p.pack_start(hbox(button("Add frame",self.reactive_add),button("Import GIF",self.reactive_gif),button("Import package",self.import_pack),button("Export package",self.export_reactive_package)),False,False,0)
-        self.frame_list=style(Gtk.ListBox(),"pd-list");self.frame_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        frame_scroll=scrolled(self.frame_list);frame_scroll.set_min_content_height(100);p.pack_start(frame_scroll,True,True,0)
-        p.pack_start(hbox(button("Move up",lambda:self.reactive_move(-1)),button("Move down",lambda:self.reactive_move(1)),button("Remove frame",self.reactive_remove),button("Clear frames",self.reactive_clear)),False,False,0)
-        self.speed_scale=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,25,200,25);self.speed_scale.set_digits(0);self.speed_scale.set_value(self.reactive_project.data["speed"]);self.speed_scale.set_size_request(160,-1);self.speed_scale.connect("value-changed",lambda c:self.reactive_speed(c))
-        p.pack_start(hbox(label("Speed (% of original)"),self.speed_scale),False,False,0)
-        self.reactive_idle_image=Gtk.Image();self.reactive_idle_image.set_size_request(96,96)
-        self.reactive_held_image=Gtk.Image();self.reactive_held_image.set_size_request(96,96)
-        self.reactive_image=Gtk.Image();self.reactive_image.set_size_request(96,96)
-        preview=style(Gtk.Button(label="Hold to preview"),"pd-action")
-        preview.connect("button-press-event",lambda _,e:self.reactive_preview_press(e))
-        preview.connect("button-release-event",lambda _,e:self.reactive_preview_release(e))
-        p.pack_start(hbox(preview_card("Released (0)",self.reactive_idle_image),preview_card("Held (1)",self.reactive_held_image),preview_card("Live preview",self.reactive_image),preview),False,False,0)
-        p.pack_start(hbox(button("Enable reactive pointer",self.reactive_enable,primary=True),button("Stop reactive",self.reactive_stop),button("Export native",self.reactive_export)),False,False,0)
-        self.reactive_status=muted("Idle");self.reactive_status.set_line_wrap(True);p.pack_start(self.reactive_status,False,False,0)
+        row=Gtk.Box(spacing=5)
+        for title,fn,primary in (("Start reactive",self.reactive_enable,True),("Stop",self.reactive_stop,False),
+                                 ("Export native",self.reactive_export,False),("Import…",self.import_pack,False),
+                                 ("Export animation",self.export_reactive_package,False)):
+            row.pack_start(button(title,fn,primary),False,False,0)
+        p.pack_start(row,False,False,0)
+        self.reactive_status=muted("Click or Ctrl/Shift-click frames; drag a selection box or drag the ≡ grip to reorder.")
+        self.reactive_status.set_line_wrap(True);p.pack_start(self.reactive_status,False,False,0)
         self.reactive_populating=False
+        self.frame_selection()
+
     def update_role_summary(self):
-        selected=self.reactive_project.selected_roles()
-        self.reactive_role_summary.set_text("Shared pair: "+(", ".join(selected) or "No roles selected"))
+        self.reactive_role_menu.set_label(f"Reactive roles · {len(self.reactive_project.selected_roles())}/{MAX_ROLES}")
+
+    def sync_reactive_roles(self):
+        self.reactive_role_changing=True
+        try:
+            for r,c in self.reactive_role_checks.items():c.set_active(r in self.reactive_project.selected_roles())
+        finally:self.reactive_role_changing=False
+        self.update_role_summary()
+
+    def choose_reactive_roles(self,all_roles):
+        def work():
+            self.reactive_project.set_roles(list(ROLES) if all_roles else [])
+            self.sync_reactive_roles()
+        self.attempt(work)
+
     def reactive_roles_changed(self,check):
         if getattr(self,"reactive_role_changing",False):return
-        selected=[r for r,c in self.reactive_role_checks.items() if c.get_active()]
-        try:self.reactive_project.set_roles(selected)
-        except Exception as exc:
-            self.reactive_role_changing=True
-            try:
-                for r,c in self.reactive_role_checks.items():c.set_active(r in self.reactive_project.selected_roles())
-            finally:self.reactive_role_changing=False
-            self.message(exc,True)
+        try:self.reactive_project.set_roles([r for r,c in self.reactive_role_checks.items() if c.get_active()])
+        except Exception as exc:self.sync_reactive_roles();self.message(exc,True)
         self.update_role_summary()
+
     def update_reactive(self):
         self.reactive_populating=True
         try:
             self.idle_combo.remove_all();self.frame_combo.remove_all()
-            self.idle_combo.append("","Choose a saved cursor")
-            self.frame_combo.append("","Choose a saved cursor")
+            self.idle_combo.append("","Choose released cursor")
+            self.frame_combo.append("","Choose held image")
             for key,meta in self.lib.data["items"].items():
                 title=f"{meta['name']} · {meta['size']} px"
                 if meta["size"]<=MAX_SIZE:self.idle_combo.append(key,title)
@@ -666,105 +708,162 @@ class PointDrop(Gtk.Window):
             self.frame_combo.set_active_id("")
         finally:self.reactive_populating=False
         self.reactive_project.set_idle(self.idle_combo.get_active_id() or None)
+        self.sync_reactive_roles()
         self.update_frames()
+
     def reactive_idle_changed(self):
         if getattr(self,"reactive_populating",True):return
-        self.reactive_project.set_idle(self.idle_combo.get_active_id() or None);self.update_frames()
-    def update_frames(self,select=None):
-        for row in self.frame_list.get_children():self.frame_list.remove(row)
-        for i,frame in enumerate(self.reactive_project.data["frames"]):
-            title=f"{i+1}. {frame['name']} · {frame['delay']} ms"
-            try:
-                im=self.reactive_project.frame_image(i);im.thumbnail((40,40))
-                preview=Gtk.Image.new_from_pixbuf(pixbuf(im))
-            except (OSError,ValueError,Image.DecompressionBombError):
-                preview=Gtk.Image.new_from_icon_name("image-missing-symbolic",Gtk.IconSize.DIALOG)
-                title+=" · Image unavailable"
-            row=hbox(preview,label(title))
-            row.set_border_width(4);self.frame_list.add(row)
-        self.frame_list.show_all()
-        if select is not None:
-            row=self.frame_list.get_row_at_index(select)
-            if row:self.frame_list.select_row(row)
-        self.stop_reactive_preview()
+        self.attempt(lambda:(self.reactive_project.set_idle(self.idle_combo.get_active_id() or None),self.update_frames()))
+
+    def frame_selection(self):
+        frames=self.reactive_project.data["frames"]
+        total=sum(self.reactive_project.effective_delay(f) for f in frames)
+        count=len(self.frame_grid.indices())
+        self.frame_summary.set_text(f"Held {len(frames)}/{MAX_FRAMES} · {total/1000:.2f} s · {count} selected")
+        for title in ("Earlier","Later","Timing…","Delete"):
+            self.frame_buttons[title].set_sensitive(bool(count))
+        for title in ("All timing…","Clear all"):
+            self.frame_buttons[title].set_sensitive(bool(frames))
+        self.frame_buttons["Undo"].set_sensitive(self.reactive_project.can_undo())
+
+    def update_frames(self,select=None,reveal=False):
+        self.frame_grid.set_frames(self.reactive_project.data["frames"],self.reactive_project.frame_image,
+                                   self.reactive_project.effective_delay,select,reveal)
         running=self.reactive_ctl.running()
-        self.reactive_status.set_text(("Engine running. Re-enable to apply any new edits." if running else "Engine stopped. Enable to use the sequence on your desktop.")+f"  {len(self.reactive_project.data['frames'])}/{MAX_FRAMES} frames · max {MAX_SIZE} px.")
+        self.reactive_status.set_text("Reactive active. Start again to apply edits." if running else
+            "Click or Ctrl/Shift-click frames; drag a selection box or drag the ≡ grip to reorder.")
+
+    def confirm(self,text):
+        d=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.QUESTION,
+                            buttons=Gtk.ButtonsType.YES_NO,text=text)
+        answer=d.run();d.destroy();return answer==Gtk.ResponseType.YES
+
     def reactive_set_pressed(self):
         key=self.frame_combo.get_active_id()
-        if not key:return self.message("Choose a saved held cursor.")
+        if not key:return self.message("Choose a saved held image.")
+        if self.reactive_project.data["frames"] and not self.confirm("Replace all held frames? You can Undo."):return
         def work():
             self.reactive_project.set_pressed(self.lib.master(key),self.lib.data["items"][key]["name"])
-            self.update_frames(0)
+            self.update_frames([0],True)
         self.attempt(work)
+
     def reactive_add(self):
         key=self.frame_combo.get_active_id()
-        if not key:return self.message("Choose a saved cursor.")
+        if not key:return self.message("Choose a saved held image.")
         def work():
-            self.reactive_project.add_image(self.lib.master(key),self.lib.data["items"][key]["name"]);self.update_frames(len(self.reactive_project.data["frames"])-1)
+            self.reactive_project.add_image(self.lib.master(key),self.lib.data["items"][key]["name"])
+            self.update_frames([len(self.reactive_project.data["frames"])-1],True)
         self.attempt(work)
-    def reactive_gif(self):
-        path=self.choose("Choose a GIF or image")
-        if path:self.attempt(lambda:(self.reactive_project.add_gif(path),self.update_frames()))
-    def reactive_move(self,delta):
-        row=self.frame_list.get_selected_row()
-        if row:self.attempt(lambda:self.update_frames(self.reactive_project.move(row.get_index(),delta)))
-    def reactive_remove(self):
-        row=self.frame_list.get_selected_row()
-        if row:self.attempt(lambda:(self.reactive_project.remove(row.get_index()),self.update_frames()))
-    def reactive_clear(self):
-        if self.reactive_project.data["frames"]:
-            d=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.QUESTION,buttons=Gtk.ButtonsType.YES_NO,text="Clear all active frames?")
-            answer=d.run();d.destroy()
-            if answer==Gtk.ResponseType.YES:self.attempt(lambda:(self.reactive_project.clear(),self.update_frames()))
-    def reactive_speed(self,scale):
-        self.reactive_project.set_speed(scale.get_value());self.stop_reactive_preview()
-    def stop_reactive_preview(self,update_images=True):
-        if self.reactive_timer is not None:GLib.source_remove(self.reactive_timer);self.reactive_timer=None
-        self.reactive_preview_frames=[]
-        if not update_images:return
-        key=self.reactive_project.data.get("idle")
-        self.reactive_image.clear();self.reactive_idle_image.clear();self.reactive_held_image.clear()
-        if key in self.lib.data["items"]:
-            try:
-                image=self.lib.image(key);preview=pixbuf(image)
-                self.reactive_image.set_from_pixbuf(preview);self.reactive_idle_image.set_from_pixbuf(preview)
-            except (OSError,ValueError,Image.DecompressionBombError):pass
-        if self.reactive_project.data["frames"]:
-            try:
-                frame=self.reactive_project.frame_image(0)
-                if key in self.lib.data["items"]:frame=canvas_image(frame,self.lib.data["items"][key]["size"])
-                self.reactive_held_image.set_from_pixbuf(pixbuf(frame))
-            except (OSError,ValueError,Image.DecompressionBombError):pass
-    def reactive_preview_press(self,e):
-        if e.button!=1:return False
+
+    def append_decoded(self,frames):
+        start=len(self.reactive_project.data["frames"])
+        self.reactive_project.add_images(frames)
+        self.update_frames(range(start,len(self.reactive_project.data["frames"])),True)
+
+    def reactive_images(self):
         def work():
-            self.stop_reactive_preview()
-            _,self.reactive_preview_frames=self.reactive_project.render(self.lib)
-            self.reactive_preview_index=0;self.reactive_preview_tick()
-        self.attempt(work);return False
-    def reactive_preview_tick(self):
-        self.reactive_timer=None
-        if not self.reactive_preview_frames:return False
-        im,_,delay=self.reactive_preview_frames[self.reactive_preview_index]
-        self.reactive_image.set_from_pixbuf(pixbuf(im))
-        if len(self.reactive_preview_frames)>1:
-            self.reactive_preview_index=(self.reactive_preview_index+1)%len(self.reactive_preview_frames)
-            self.reactive_timer=GLib.timeout_add(delay,self.reactive_preview_tick)
-        return False
-    def reactive_preview_release(self,e):
-        if e.button==1:self.stop_reactive_preview()
-        return False
+            remaining=MAX_FRAMES-len(self.reactive_project.data["frames"])
+            if not remaining:raise ValueError("The frame queue is full. Remove some frames first.")
+            d=Gtk.FileChooserDialog(title="Choose still images",parent=self,action=Gtk.FileChooserAction.OPEN)
+            d.add_buttons("Cancel",Gtk.ResponseType.CANCEL,"Open",Gtk.ResponseType.OK)
+            d.set_select_multiple(True)
+            paths=d.get_filenames() if d.run()==Gtk.ResponseType.OK else [];d.destroy()
+            if not paths:return
+            if len(paths)>remaining:
+                if not self.confirm(f"Only {remaining} slots remain. Keep the first {remaining} images?"):return
+                paths=paths[:remaining]
+            self.append_decoded([(canvas_image(load_image(path),MAX_SIZE),Path(path).stem,100) for path in paths])
+        self.attempt(work)
+
+    def gif_options(self,decoded,remaining):
+        d=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.QUESTION,
+                            buttons=Gtk.ButtonsType.NONE,text="Fit GIF to available frames")
+        n=len(decoded.frames)
+        if decoded.complete:
+            d.format_secondary_text(f"This GIF has {n} frames; {remaining} slots remain. Fit samples the entire GIF and combines delays. Keep first truncates.")
+            d.add_button(f"Fit to {remaining}",1)
+        else:d.format_secondary_text(f"The safe scan limit was reached after {n} frames. Keep the readable beginning or cancel.")
+        d.add_button(f"Keep first {min(n,remaining)}",2);d.add_button("Cancel",Gtk.ResponseType.CANCEL)
+        answer=d.run();d.destroy();return {1:"fit",2:"first"}.get(answer)
+
+    def reactive_gif(self):
+        def work():
+            remaining=MAX_FRAMES-len(self.reactive_project.data["frames"])
+            if remaining<=0:raise ValueError("The frame queue is full. Remove some frames first.")
+            path=self.choose("Choose a GIF animation")
+            if not path:return
+            window=self.get_window()
+            if window:window.set_cursor(Gdk.Cursor.new_from_name(window.get_display(),"wait"))
+            try:decoded=read_gif(path)
+            finally:
+                if window:window.set_cursor(None)
+            if decoded.complete and len(decoded.frames)<=remaining:
+                self.append_decoded(decoded.frames);return
+            choice=self.gif_options(decoded,remaining)
+            if choice is None:return
+            frames=decoded.choose(remaining,choice);self.append_decoded(frames)
+            if choice=="fit":
+                clipped=sum(f[2] for f in frames)!=sum(f[2] for f in decoded.frames)
+                self.reactive_status.set_text(f"Fitted GIF to {len(frames)} frames."+(" Long combined delays capped at 2000 ms." if clipped else " Duration retained."))
+            else:self.reactive_status.set_text(f"Imported the first {len(frames)} frames.")
+        self.attempt(work)
+
+    def reactive_move(self,delta):
+        if self.frame_grid.indices():
+            self.attempt(lambda:self.update_frames(self.reactive_project.move_many(self.frame_grid.indices(),delta),True))
+
+    def reactive_reorder(self,indices,before):
+        self.attempt(lambda:self.update_frames(self.reactive_project.reorder(indices,before),True))
+
+    def reactive_remove(self):
+        if self.frame_grid.indices():
+            self.attempt(lambda:(self.reactive_project.remove_many(self.frame_grid.indices()),self.update_frames([])))
+
+    def reactive_clear(self):
+        if self.reactive_project.data["frames"] and self.confirm("Clear all held frames? The released cursor stays. You can Undo."):
+            self.attempt(lambda:(self.reactive_project.clear(),self.update_frames([])))
+
+    def reactive_undo(self):
+        def work():
+            if self.reactive_project.undo_frames():
+                self.update_frames([]);self.reactive_status.set_text("Frame edit undone.")
+        self.attempt(work)
+
+    def reactive_timing(self,all_frames=False):
+        indices=list(range(len(self.reactive_project.data["frames"]))) if all_frames else self.frame_grid.indices()
+        if not indices:return
+        d=Gtk.Dialog(title="Frame duration",transient_for=self,modal=True)
+        d.add_buttons("Cancel",Gtk.ResponseType.CANCEL,"Apply",Gtk.ResponseType.OK)
+        area=d.get_content_area();area.set_border_width(12)
+        area.pack_start(label(f"Base milliseconds for {len(indices)} frame(s), before speed %"),False,False,8)
+        spin=Gtk.SpinButton.new_with_range(25,2000,5)
+        spin.set_value(self.reactive_project.data["frames"][indices[0]]["delay"])
+        area.pack_start(spin,False,False,4);d.show_all()
+        result=d.run();value=spin.get_value_as_int();d.destroy()
+        if result==Gtk.ResponseType.OK:
+            self.attempt(lambda:(self.reactive_project.set_delays(indices,value),self.update_frames()))
+
+    def reactive_speed(self,scale):
+        self.attempt(lambda:(self.reactive_project.set_speed(scale.get_value()),self.update_frames()))
+
     def reactive_enable(self):
         def work():
-            self.reactive_project.render(self.lib);self.reactive_project.aliases();self.reactive_ctl.probe();self.reactive_ctl.stop()
+            self.reactive_project.render(self.lib);self.reactive_project.aliases()
+            self.reactive_ctl.probe();self.reactive_ctl.stop()
             roles=self.reactive_project.assign_idle(self.lib)
             enabled=set(self.lib.data.get("enabled",[])) if self.lib.data.get("active") else set()
             status=self.apply_cursor_theme(enabled|roles)
             self.reactive_ctl.start(self.lib);self.update_frames()
-            self.message("Reactive engine started. Hold the left button to animate; release to return to idle.\n"+status)
+            self.reactive_status.set_text("Reactive active. Hold the left button to animate; release to return to the released cursor. "+status)
         self.attempt(work)
+
     def reactive_stop(self):
-        self.attempt(lambda:(self.reactive_ctl.stop(),self.update_frames()))
+        def work():
+            self.reactive_ctl.stop()
+            msg=self.apply_cursor_theme(set());self.update_roles();self.update_frames()
+            self.reactive_status.set_text("Original cursor restored. "+msg)
+        self.attempt(work)
+
     def export_reactive_package(self):
         def work():
             path=self.choose("Export portable animation",True,"reactive.pdropanime")
@@ -793,7 +892,7 @@ class PointDrop(Gtk.Window):
         p.pack_start(muted("No network connections or accounts required."),False,False,0)
         p.pack_start(muted("Linux Mint / XFCE X11 · Point Drop "+__version__),False,False,0)
     def change_appearance(self,dark):
-        self.dark=bool(dark);set_dark(self,self.dark);self.editor.queue_draw()
+        self.dark=bool(dark);set_dark(self,self.dark);self.editor.queue_draw();self.frame_grid.set_dark(self.dark)
 
 def main(path=None):
     try:

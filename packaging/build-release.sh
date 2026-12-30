@@ -26,12 +26,16 @@ deb="PointDrop-Linux-v$version-amd64.deb"
 zipfile="PointDrop-Linux-v$version.zip"
 bundle="PointDrop-Development-v$version.bundle"
 info="PointDrop-v$version-BUILDINFO.txt"
+security="PointDrop-v$version-SECURITY.json"
 (
     cd "$work/src/$name"
     sh native/build.sh
     /usr/bin/python3 -B -m unittest discover -s tests -v
     sh launch.sh --check-install
     sh packaging/build-deb.sh "$assets/$deb"
+    /usr/bin/python3 -B packaging/security-report.py "$commit" > "$assets/$security"
+    dpkg-deb -x "$assets/$deb" "$work/install"
+    sh "$work/install/usr/lib/pointdrop/launch.sh" --check-install
     strip pointdrop/pointdrop-reactive
 )
 (cd "$work/src" && zip -qr "$assets/$zipfile" "$name")
@@ -44,7 +48,7 @@ dpkg-deb --info "$assets/$deb"
 [ "$(dpkg-deb -f "$assets/$deb" Architecture)" = amd64 ]
 unzip -tq "$assets/$zipfile"
 printf 'Point Drop %s\nSource commit: %s\nArchitecture: amd64\n' "$version" "$commit" > "$assets/$info"
-(cd "$assets" && sha256sum "$deb" "$zipfile" "$bundle" "$info" > "PointDrop-v$version-SHA256SUMS.txt" && sha256sum -c "PointDrop-v$version-SHA256SUMS.txt")
+(cd "$assets" && sha256sum "$deb" "$zipfile" "$bundle" "$info" "$security" > "PointDrop-v$version-SHA256SUMS.txt" && sha256sum -c "PointDrop-v$version-SHA256SUMS.txt")
 # Place the completed asset directory only after every check succeeds.
 [ ! -e "$out" ] && [ ! -L "$out" ]
 mv -T "$assets" "$out"

@@ -99,15 +99,19 @@ def trim_transparency(im):
     if not bounds: raise ValueError("Nothing remains. Undo the removal.")
     return im.crop(bounds)
 
-def polygon_cutout(im,points):
-    """Keep the area inside a user-drawn outline; soften the edge slightly."""
-    if len(points)<3: raise ValueError("Click at least three points around the subject.")
+def polygon_cutout(im,points,keep=True):
+    """Apply a clicked polygon with hard edges, preserving original alpha."""
+    if len(points)<3:
+        raise ValueError("Click at least three points around the subject.")
     out=im.convert("RGBA")
-    mask=Image.new("L",out.size)
-    ImageDraw.Draw(mask).polygon(points,fill=255)
-    mask=mask.filter(ImageFilter.GaussianBlur(radius=.65))
+    mask=Image.new("L",out.size,0 if keep else 255)
+    ImageDraw.Draw(mask).polygon(points,fill=255 if keep else 0)
     out.putalpha(ImageChops.multiply(out.getchannel("A"),mask))
-    return trim_transparency(out)
+    if keep:
+        return trim_transparency(out)
+    if not out.getchannel("A").getbbox():
+        raise ValueError("Nothing remains. Undo the removal.")
+    return out
 
 def suggest_hotspot(im):
     alpha=im.getchannel("A")

@@ -8,7 +8,7 @@ If a fresh installation needs dependencies, use your OS package manager while co
 
 ## GitHub download succeeded but the checksum is missing
 
-The CI artifact is a directory containing all build assets. Unzip/extract it if necessary and enter the directory where the actual .deb and matching SHA256SUMS file are located. If using the GitHub CLI, specify the exact artifact name with `gh run download RUN_ID -n ARTIFACT_NAME -D DIRECTORY`. The current release page provides separate persistent download assets once published. Never skip a failed checksum.
+The CI artifact is a directory containing all build assets. Unzip/extract it if necessary and enter the directory where the actual .deb and matching SHA256SUMS file are located. If using the GitHub CLI, specify the exact artifact name with `gh run download RUN_ID -n ARTIFACT_NAME -D DIRECTORY`. The current release page provides separate persistent download assets, including a signed provenance record. Never skip a failed checksum.
 
 ## My cursor will not revert
 
@@ -21,7 +21,7 @@ Do not manually delete active theme folders. Use **Clean unused Point Drop theme
 
 ## Reactive only works in some windows
 
-Choose a saved released cursor at 96 px or smaller, configure a held image or sequence, select the cursor roles, and manually enable reactive. Test normal-size pointers first. Some applications use unnamed or cached cursors; changing roles may reload the cursor. Stop reactive before changing XFCE themes externally. Very brief clicks can be missed; Wayland is unsupported.
+Choose a saved released cursor at 96 px or smaller, configure a held image or up to 128 frames, select the cursor roles, and click Start reactive. Stop restores original cursors; closing the editor intentionally does not. Test normal-size pointers first. Some applications use unnamed or cached cursors; changing roles may reload the cursor. Stop reactive before changing XFCE themes externally. Very brief clicks can be missed; Wayland is unsupported.
 
 ## Small cursors look pixelated
 
