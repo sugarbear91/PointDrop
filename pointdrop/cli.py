@@ -59,7 +59,7 @@ def report(include_session):
     if include_session:checks+=session_checks()
     for ok,name in checks:print(("PASS" if ok else "FAIL")+": "+name)
     if not all(ok for ok,_ in checks):
-        if not all(ok for ok,_ in checks[:5]):
+        if not all(ok for ok,_ in checks[:6]):
             print("On Mint/XFCE, install missing dependencies through APT:")
             print("sudo apt install "+PACKAGES)
             print("If the native helper still fails, verify architecture and reinstall the correct release.")
@@ -91,7 +91,7 @@ def main(argv=None):
         protect_runtime()
         from .app import main as gui_main
         from gi.repository import Gtk
-    except (ImportError,ValueError) as exc:
+    except (ImportError,ValueError,RuntimeError) as exc:
         print(f"Could not load Point Drop: {exc}. Run pointdrop --doctor.",file=sys.stderr)
         return 1
     if not Gtk.init_check()[0]:

@@ -16,10 +16,14 @@ from gi.repository import Gtk, Gdk
 
 
 def events():
-    for _ in range(100):
-        if not Gtk.events_pending():
-            break
-        Gtk.main_iteration_do(False)
+    # GTK allocations happen on the frame clock; an initially empty event
+    # queue is not proof that the stack transition or resize has settled.
+    end=time.monotonic()+.25
+    while time.monotonic()<end:
+        for _ in range(100):
+            if not Gtk.events_pending():break
+            Gtk.main_iteration_do(False)
+        time.sleep(.005)
 
 
 @unittest.skipUnless(os.environ.get("POINTDROP_CI_DESKTOP")=="1","Disposable X11 display only")
@@ -38,6 +42,7 @@ class DesktopUpgradeTests(unittest.TestCase):
             app=PointDrop()
             app.message=lambda message,error=False: self.fail(str(message)) if error else None
             try:
+                app.stack.set_transition_duration(0)
                 app.resize(960,625);app.show_all();events()
                 app.navigate("reactive");events()
                 grid=app.frame_grid

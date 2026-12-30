@@ -105,48 +105,50 @@ Use **Export animation** or **Import…** for .pdropanime packages. Loading neve
 - **.pdropanime:** a released cursor, held-frame sequence, shared reactive roles and timing. Loading replaces the current editable sequence only after confirmation when applicable; existing saved cursor items are retained. The user manually activates it.
 - Complete theme management and expanded widgets are not planned; existing simple quick panel remains unchanged.
 
-## Security and privacy (v0.5.2)
+## Security and privacy
 
 - New installations on a fresh user account start with an empty library and no configured reactive frames. Upgrades keep that account's existing collection. Neither release package contains personal cursor images, saved role assignments, or reactive projects.
 - The library is stored in `$XDG_DATA_HOME/pointdrop` (normally `~/.local/share/pointdrop`). The directory must be owned by the user and not a symbolic link; Point Drop sets its access mode to 0700. JSON updates use private temporary files and atomic replacement.
-- Imports validate archive names, entry counts, file sizes, manifests and PNG dimensions. Archive paths are never extracted to disk. Sets are staged privately on disk before committing and rolled back on ordinary write failure. Sets are limited to 100 MB (archive and uncompressed ZIP contents), 1001 entries, and 64 million decoded pixels; animations to the validated archive limit and 128 held frames. Oversized sets can be shared as individual cursors instead.
+- Imports validate archive names, entry counts, file sizes, manifests and PNG dimensions. Archive paths are never extracted to disk. Sets are staged privately on disk before committing and rolled back on ordinary write failure. Sets are limited to 100 MB (archive and uncompressed ZIP contents), 1001 entries, and 64 million decoded pixels; animations to 20 MB and 128 held frames. Oversized sets can be shared as individual cursors instead.
 - Image imports and portable exports strip embedded image metadata such as camera GPS tags. The visible image and user-chosen cursor names remain part of a shared cursor package. Existing source photographs are not modified; old portable exports must be exported again to remove embedded metadata.
 - Native helper built with stack protection, fortified library calls, PIE and full RELRO. Code inspection found no network client, telemetry, dynamic execution of package content, or automatic engine startup. This is not a full security audit; malicious image parser inputs, X11's shared session model, resource exhaustion, concurrent instances and dependency vulnerabilities remain possible. Keep distribution packages and system libraries updated. Do not run Point Drop as root.
 - Official builds have signed GitHub provenance; keep distro dependencies patched. The app disables unused Pillow integer arithmetic inside its own process for GHSA-rr9w-vmjp-9cg9 without replacing any system files. The SECURITY.json build inventory is not a full CVE audit. Physical clean-machine testing remains pending.
 
-## Performance and stability (v0.6.0)
+## Performance and stability
 
 - Full-resolution eraser strokes are unchanged. Only the small cursor preview is coalesced to at most 25 updates per second during a drag, with the final preview refreshed on release.
 - The editor draws the checkerboard using one repeated tile. Library thumbnails are cached up to 128 entries (about 1.13 MiB of raw 48px RGBA pixels, plus overhead); revisions and file timestamps invalidate changed entries. Full-resolution masters are not retained in the thumbnail cache.
 - Native Xcursor encoding uses Pillow's compiled premultiplied-alpha conversion with a compatibility fallback to the original Python loop. An exhaustive 256 × 256 test covering every channel/alpha pair verified identical bytes. A synthetic development-machine benchmark of 30 256px cursor conversions took about 0.99 seconds using the old pixel loop versus 0.014 seconds for the new full encoding path. This measures encoding only, not desktop cursor movement or whole-app speed. Target-machine latency, RAM and CPU savings are not yet measured.
 - GIF imports commit selected or fitted frames in one manifest write, and roll back on ordinary write failure. No-op reactive settings and cursor assignments avoid disk writes. Cursor creation/deletion, frame removal/reordering/clear and role assignments now better preserve the old state on normal save failures; this does not guarantee recovery from power loss or concurrent app instances.
-- The 256px window-border flicker remains a known, unverified X11 compatibility issue. Normal cursor sizes, existing UI, storage formats, and helper behavior have not been intentionally changed.
+- The 256px window-border flicker remains a known, unverified X11 compatibility issue. Normal cursor sizes and existing portable format remain supported. The v1.1.0 helper groups X11 aliases by role.
 
-## Distribution readiness (v0.7.0)
+## Distribution readiness
 
 The target is 64-bit Linux Mint XFCE on X11. Python 3.9+, Pillow 9.0.1+, GTK 3/PyGObject/Cairo, glibc 2.34+ and X11 libraries are required. The LANCZOS resizing API now has a fallback for older Pillow releases (including Ubuntu 22.04's Pillow 9.0.1); the actual older OS is not available in development for live testing. No new runtime libraries are bundled or downloaded by the application. Wayland, non-XFCE system cursor integration, other CPU architectures and fresh-machine offline dependency installation are not yet supported release targets.
 
-The Debian package includes a file-integrity manifest for `dpkg --verify pointdrop`. Release checksums are generated separately; releases are not yet digitally signed or hosted publicly. See RELEASE-TESTING.md for the distribution test scope and remaining release gates.
+The Debian package includes a file-integrity manifest for `dpkg --verify pointdrop`. Release checksums and signed GitHub provenance are available on the official public release; they are not an embedded package signature. See RELEASE-TESTING.md for desktop test scope.
 
-## Profile safety (v0.8.0)
+## Profile safety
 
 - Only one Point Drop editor per local collection may be running. Close it before using the restore command or ZIP uninstaller. If a portable file opens a second instance, use Import inside the existing editor instead.
 - The operating system releases the lock on process exit, even after a crash. The empty editor.lock file stays on disk intentionally and must not be deleted while the app runs.
 - Invalid saved library or reactive configuration metadata is reported, not silently reset. Missing thumbnails or animation images show an unavailable placeholder or empty preview. Back up the profile before attempting repairs; if corrupted configuration prevents restoration, select your original theme manually in XFCE Mouse and Touchpad.
-- XFCE theme-setting commands time out after five seconds rather than wait indefinitely. The cursor engine and portable formats remain unchanged.
+- XFCE theme-setting commands time out after five seconds rather than wait indefinitely. Existing portable package schemas remain compatible subject to role and frame limits.
 - Stop reactive and close older versions before upgrading; versions before 0.8 do not participate in locking. These safeguards are not a guarantee against filesystem damage or concurrent manual file changes.
 
-## Release build (v0.9.0)
+## Release build
 
-The single-command release build packages a clean, committed Git snapshot using `sh packaging/build-release.sh`. It builds the native helper, runs all tests and component diagnostics, creates the Debian package, ZIP, Git bundle and source-commit BUILDINFO, and verifies SHA-256 hashes. GitHub CI runs the same build and uploads candidate assets for authorized users; it does not automatically publish a release or change repository visibility. Untracked files are excluded, but review all tracked files before any public release. See the [desktop acceptance checklist](BETA-TEST-CHECKLIST.md). No app behavior, portable format or runtime dependency change is included in this candidate.
+The single-command release build packages a clean, committed Git snapshot using `sh packaging/build-release.sh`. It builds the native helper, runs regression tests and diagnostics, creates the Debian package, ZIP, Git bundle, BUILDINFO and SECURITY.json, and verifies SHA-256 hashes. GitHub CI also tests GTK and native X11 animation on a disposable Xvfb display. Official release assets are attested and verified before publication. The approved v1.1.0 release archives v1.0.0 without deleting its tag or assets. See the [release procedure](RELEASING.md) and [desktop acceptance checklist](BETA-TEST-CHECKLIST.md).
 
 ## Tests and source
-87 automated tests passed in development: existing regression suite, zoom/pan/brush coordinate model, GIF/sequence and frame limits, native Xcursor decode, native helper state logic, repeated press/release with simulated X11 resource remapping, held-frame replacement and rollback, role migration/selection/persistence, a simulated browser cursor reload and unselected text role, restoration recovery and failure handling, safe generated-theme cleanup, a simulated named-cursor refresh, portable animation round-trip/rollback and legacy file compatibility, GTK stylesheet parsing and both empty editor palettes, and process start/stop bookkeeping using a test helper. The GTK frontend imports successfully. A live X11 test display could not be started in the development environment, so independent graphical testing and measured helper RAM/CPU usage remain outstanding.
+
+Automated tests cover image editing, local data and rollback, portable imports, bounded GIF processing, frame/role limits, native Xcursor encoding and the simulated native state machine. Additional Xvfb tests exercise real GTK controls and named-cursor animation. To run locally:
 
 ```sh
 /usr/bin/python3 -m unittest discover -s tests -v
+POINTDROP_CI_DESKTOP=1 xvfb-run -a /usr/bin/python3 -m unittest discover -s tests -v
 ```
 
-The .deb metadata and extracted payload were checked. Real graphical installation, visual layout on the target XFCE theme, desktop file associations, runtime behavior and CPU/RAM measurements still require testing on the target machine. The development sandbox could not open a graphical display, so the complete GTK windows were not visually rendered here.
+The .deb and ZIP lifecycle checks preserve synthetic data across install, upgrade and removal. Actual graphical installation, layout on the target XFCE theme, desktop associations, application-specific cursor behavior and CPU/RAM measurements still require testing on the target machine.
 
-Source: pointdrop/appearance.py (GTK presentation), pointdrop/portable.py (cross-platform file exchange), pointdrop/app.py (GTK), core.py (static engine/library), viewport.py (geometry), reactive.py (sequence and process lifecycle), native/reactive.c (small native C helper). MIT license.
+Source: pointdrop/appearance.py (GTK presentation), frame_grid.py (reactive thumbnail queue), deferred_paned.py (workspace divider), portable.py (cross-platform file exchange), app.py (GTK), core.py (static engine/library), viewport.py (geometry), reactive.py (sequence and process lifecycle), native/reactive.c (small native C helper). MIT license.
