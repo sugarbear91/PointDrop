@@ -214,7 +214,7 @@ class Editor(Gtk.DrawingArea):
 
 class PointDrop(Gtk.Window):
     def __init__(self):
-        super().__init__(title=f"Point Drop · Linux v{__version__}"); self.set_default_size(980,680); self.set_size_request(890,575)
+        super().__init__(title="Point Drop"); self.set_default_size(980,680); self.set_size_request(890,575)
         self.lib=Library();self.reactive_project=ReactiveProject(self.lib.path);self.reactive_ctl=ReactiveController(self.reactive_project);self.source=None;self.history=EditHistory();self.edit_key=None;self.hotspot=(0,0);self.last_size=48;self.quick_window=None;self.dark=True
         self.preview_timer=None;self.thumbnails=ThumbnailCache()
         self.ui_path=self.lib.path/"ui.json"
